@@ -1,3 +1,4 @@
+import { DEFAULT_FACE_MODEL } from '../../server/core/faceModels.js';
 import {
   useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction,
 } from 'react';
@@ -52,6 +53,7 @@ export function useFacePipeline(
   // closures (camera motion, pointer taps) that don't otherwise see a fresh render.
   const facesRef = useRef<FaceDirectory>(faces);
   facesRef.current = faces;
+  const model = faces.model ?? DEFAULT_FACE_MODEL;
   const pourersRef = useRef<PublicPourer[]>(pourers);
   pourersRef.current = pourers;
 
@@ -114,17 +116,33 @@ export function useFacePipeline(
 
     facePipelineActiveRef.current = true;
     const controller = new AbortController();
+    const attemptModel = directory.model ?? DEFAULT_FACE_MODEL;
     facePipelineControllerRef.current = controller;
 
     startFacePipeline({
       // Matching is SERVER-SIDE now — the probe embedding is posted to /api/public/faces/
       // match and the corpus never reaches this browser. Returns null on no match / error.
-      matchEmbedding: (embedding) => matchFace(embedding).then((r) => (r.ok ? r.data.match : null)),
-      onCandidate: handleFaceCandidate,
+      model: attemptModel,
+      matchEmbedding: (embedding) => matchFace(embedding, attemptModel).then((r) => (r.ok ? r.data.match : null)),
+      onCandidate: (candidate) => {
+        if (!controller.signal.aborted && (facesRef.current.model ?? DEFAULT_FACE_MODEL) === attemptModel) {
+          handleFaceCandidate(candidate);
+        }
+      },
+      onTimeout: () => {
+        if (facePipelineControllerRef.current !== controller) return;
+        facePipelineActiveRef.current = false;
+        facePipelineControllerRef.current = null;
+        facePipelineStopRef.current = null;
+      },
       signal: controller.signal,
     }).then((disposer) => {
-      if (facePipelineControllerRef.current === controller) facePipelineControllerRef.current = null;
+      if (facePipelineControllerRef.current !== controller) {
+        disposer?.();
+        return;
+      }
       if (!disposer) {
+        facePipelineControllerRef.current = null;
         facePipelineActiveRef.current = false;
         return;
       }
@@ -132,50 +150,16 @@ export function useFacePipeline(
     });
   }, [handleFaceCandidate, screenRef]);
 
-  // Belt and braces (Task 7): on unmount, abort whichever attempt's controller is still
-  // live -- stops a camera that's mid getUserMedia/model-load immediately, per
-  // faceRecognition.ts's `signal` contract, rather than waiting for that promise to
-  // settle -- AND call the disposer if one had already resolved by then. Both are
-  // idempotent (an aborted `startFacePipeline` resolves without ever setting
-  // `facePipelineStopRef`; a disposer's own `dispose()` is safe to call more than
-  // once), so running both unconditionally here is safe regardless of which stage the
-  // pipeline was in when the component unmounted.
-  useEffect(() => () => {
-    facePipelineControllerRef.current?.abort();
-    facePipelineStopRef.current?.();
-  }, []);
-
-  /** Fix round 2 (F1): the pipeline must not keep the camera + `human.detect` loop
-   * alive once it's no longer allowed to run. Two scenarios: an unenrolled drinker (or
-   * anyone else) lingers in frame with no match while the screen moves on -- a manual
-   * avatar tap or signup arms/leaves 'grid' out from under a still-running pipeline --
-   * or an admin flips face sign-in off mid-run (`faces_changed` refetches an
-   * empty/disabled directory), after which `getEnrolled()` can never match again but
-   * nothing was otherwise telling the pipeline to stop. Mirrors the unmount-cleanup
-   * effect directly above -- abort whichever controller is still live (per
-   * faceRecognition.ts's `signal` contract, this closes a mid getUserMedia/model-load
-   * attempt immediately rather than waiting for it to settle) AND call the disposer if
-   * one had already resolved -- plus clears `facePipelineActiveRef` so a LATER return to
-   * an enabled grid starts a genuinely fresh attempt instead of finding the "at most
-   * one" ref guard still stuck on. All three teardown calls are idempotent (same
-   * reasoning as that effect: an aborted `startFacePipeline` resolves without setting
-   * `facePipelineStopRef`, and a disposer's own `dispose()` tolerates repeat calls), so
-   * running them unconditionally whenever the guard condition is false -- not just on
-   * the transition into it -- is safe, including redundantly alongside
-   * `handleFaceCandidate`'s own per-candidate self-stop. Reads the reactive
-   * `screenKind`/`faces.enabled` values (not the refs those event-handler closures
-   * use) since this is a plain effect that already re-runs on a fresh render whenever
-   * either changes -- same idiom as `useFaceEnrollment`'s screen-change reset effect.
-   * Intentionally a no-op while `screenKind === 'grid' && faces.enabled`, so it never
-   * fights a pipeline that's allowed to keep running. */
   useEffect(() => {
-    if (screenKind === 'grid' && faces.enabled) return;
-    facePipelineActiveRef.current = false;
-    facePipelineControllerRef.current?.abort();
-    facePipelineControllerRef.current = null;
-    facePipelineStopRef.current?.();
-    facePipelineStopRef.current = null;
-  }, [screenKind, faces.enabled]);
+    setFaceConfirm(null);
+    return () => {
+      facePipelineActiveRef.current = false;
+      facePipelineControllerRef.current?.abort();
+      facePipelineControllerRef.current = null;
+      facePipelineStopRef.current?.();
+      facePipelineStopRef.current = null;
+    };
+  }, [screenKind, faces.enabled, model]);
 
   return { faceConfirm, setFaceConfirm, maybeStartFacePipeline };
 }

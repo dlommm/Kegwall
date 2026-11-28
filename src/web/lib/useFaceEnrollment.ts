@@ -1,3 +1,4 @@
+import { DEFAULT_FACE_MODEL, type FaceModel } from '../../server/core/faceModels.js';
 import {
   useEffect, useRef, useState, type RefObject,
 } from 'react';
@@ -17,6 +18,7 @@ const FACE_ENROLL_BUDGET_MS = 15_000;
 
 interface FaceEnrollOptions {
   drinkerId: number;
+  model: FaceModel;
   /** The panel's already-mounted `<video>` preview element -- unlike
    * faceRecognition.ts's pipeline/motion detector, this loop needs a VISIBLE feed, so
    * it attaches to a caller-owned element instead of creating its own offscreen one. */
@@ -97,7 +99,7 @@ interface FaceEnrollOptions {
  */
 async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void) | null> {
   const {
-    drinkerId, video, onCaptured, onTimeout, onSaveFailed, signal,
+    drinkerId, model, video, onCaptured, onTimeout, onSaveFailed, signal,
     getUserMedia = (constraints: MediaStreamConstraints) => (
       navigator.mediaDevices.getUserMedia(constraints)
     ),
@@ -119,7 +121,7 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
     if (signal?.aborted) s.getTracks().forEach((track) => track.stop());
     return s;
   });
-  const loadHumanPromise = loadHuman().then((h) => {
+  const loadHumanPromise = loadHuman(model).then((h) => {
     if (signal?.aborted) stopLiveStream();
     return h;
   });
@@ -185,7 +187,7 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
         if (stopped) return; // disposed while this detect pass was in flight
         if (embedding) {
           sawFace = true;
-          const result = await enrollFace(drinkerId, embedding);
+          const result = await enrollFace(drinkerId, embedding, model);
           if (stopped) return; // disposed (e.g. the deadline fired) while this save was in flight
           if (result.ok) {
             captured += 1;
@@ -249,6 +251,7 @@ export interface UseFaceEnrollmentOptions {
 export function useFaceEnrollment(
   { armedDrinkerId, screenKind, faces }: UseFaceEnrollmentOptions,
 ): FaceEnrollment {
+  const model = faces.model ?? DEFAULT_FACE_MODEL;
   const [enrollState, setEnrollState] = useState<FaceEnrollState>('idle');
   const enrollVideoRef = useRef<HTMLVideoElement | null>(null);
   const enrollControllerRef = useRef<AbortController | null>(null);
@@ -257,15 +260,16 @@ export function useFaceEnrollment(
   // Whether the armed drinker already has a face on file. Fetched as a boolean (the corpus
   // never reaches the client); refetched when `faces` changes identity (a WS faces_changed
   // after enroll/delete triggers loadFaces → setFaces with a fresh object).
-  const [isEnrolled, setIsEnrolled] = useState(false);
+  const [enrolled, setEnrolled] = useState<{ drinkerId: number; model: FaceModel } | null>(null);
+  const isEnrolled = enrolled?.drinkerId === armedDrinkerId && enrolled?.model === model;
   useEffect(() => {
-    if (armedDrinkerId === null) { setIsEnrolled(false); return; }
+    if (armedDrinkerId === null) return undefined;
     let cancelled = false;
     isFaceEnrolled(armedDrinkerId).then((r) => {
-      if (!cancelled && r.ok) setIsEnrolled(r.data.enrolled);
+      if (!cancelled && r.ok) setEnrolled(r.data.enrolled ? { drinkerId: armedDrinkerId, model } : null);
     });
     return () => { cancelled = true; };
-  }, [armedDrinkerId, faces]);
+  }, [armedDrinkerId, faces, model]);
 
   /** Starts (and, for "try again", re-starts) the capture loop whenever `enrollState`
    * becomes 'capturing'. The cleanup below is what actually guarantees the
@@ -291,7 +295,7 @@ export function useFaceEnrollment(
    * acquired), but it never touches state that might belong to a newer attempt (or to
    * the deliberately-idle state the user asked for). */
   useEffect(() => {
-    if (enrollState !== 'capturing') return undefined;
+    if (enrollState !== 'capturing' || !faces.enabled) return undefined;
     const video = enrollVideoRef.current;
     if (!video || armedDrinkerId === null) return undefined;
 
@@ -299,6 +303,7 @@ export function useFaceEnrollment(
     enrollControllerRef.current = controller;
     startFaceEnrollment({
       drinkerId: armedDrinkerId,
+      model,
       video,
       signal: controller.signal,
       onCaptured: () => {
@@ -342,7 +347,7 @@ export function useFaceEnrollment(
       enrollDisposeRef.current?.();
       enrollDisposeRef.current = null;
     };
-  }, [enrollState, armedDrinkerId]);
+  }, [enrollState, armedDrinkerId, model, faces.enabled]);
 
   // A screen change away from 'armed' while the panel is still open (e.g. Sign out
   // mid-capture) must close it -- the effect above only reacts to `enrollState` itself,
@@ -351,9 +356,8 @@ export function useFaceEnrollment(
   // but a later re-arm would resume mid-flow instead of starting clean). Setting
   // 'idle' here re-triggers the effect above's cleanup, releasing the camera.
   useEffect(() => {
-    if (screenKind !== 'armed' && enrollState !== 'idle') setEnrollState('idle');
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the transition matters
-  }, [screenKind]);
+    setEnrollState('idle');
+  }, [screenKind, model, faces.enabled]);
 
   function handleStartEnroll() {
     setEnrollState('capturing');

@@ -1,3 +1,4 @@
+import { DEFAULT_FACE_MODEL, type FaceModel } from '../../server/core/faceModels.js';
 import type { TapState } from '../../server/core/state.js';
 import type { WallConfig } from '../../server/core/wallConfig.js';
 import type { Pour } from '../../server/db/kegs.js';
@@ -71,6 +72,20 @@ function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
       const token = getDisplayToken();
       return token ? { 'X-Display-Token': token } : {};
     },
+  });
+}
+
+export function matchLivePour(tapId: number, livePourId: string, embedding: number[], model: FaceModel) {
+  return request<{ match: { drinkerId: number; score: number } | null }>('/api/public/faces/live-pour', {
+    method: 'POST',
+    body: JSON.stringify({ tapId, livePourId, embedding, model }),
+  });
+}
+
+export function registerFace(name: string, embedding: number[], model: FaceModel) {
+  return request<PublicDrinker>('/api/public/faces/register', {
+    method: 'POST',
+    body: JSON.stringify({ name, embedding, model }),
   });
 }
 
@@ -285,19 +300,19 @@ export function postPresenceWake(wall: string | undefined, source: 'touch' | 'ca
  * and the corpus is never sent back to any client (matching is server-side). */
 export interface EnrolledFaceDto { id: number; drinkerId: number; embedding: number[] }
 
-/** GET /api/public/faces — only whether the feature is enabled. The enrolled vectors NEVER
+/** GET /api/public/faces — whether the feature is enabled and the active model. The enrolled vectors NEVER
  * leave the server (irrevocable biometric data); the tablet posts probes to `matchFace`. */
-export interface FaceDirectory { enabled: boolean }
+export interface FaceDirectory { enabled: boolean; model?: FaceModel }
 
 export function getFaces(): Promise<ApiResult<FaceDirectory>> {
   return request<FaceDirectory>('/api/public/faces');
 }
 
 /** Server-side match: post a probe embedding, get back the matched drinker (or null). */
-export function matchFace(embedding: number[]): Promise<ApiResult<{ match: { drinkerId: number; score: number } | null }>> {
+export function matchFace(embedding: number[], model = DEFAULT_FACE_MODEL): Promise<ApiResult<{ match: { drinkerId: number; score: number } | null }>> {
   return request('/api/public/faces/match', {
     method: 'POST',
-    body: JSON.stringify({ embedding }),
+    body: JSON.stringify({ embedding, model }),
   });
 }
 
@@ -307,10 +322,10 @@ export function isFaceEnrolled(drinkerId: number): Promise<ApiResult<{ enrolled:
   return request(`/api/public/faces/enrolled/${drinkerId}`);
 }
 
-export function enrollFace(drinkerId: number, embedding: number[]): Promise<ApiResult<EnrolledFaceDto>> {
+export function enrollFace(drinkerId: number, embedding: number[], model = DEFAULT_FACE_MODEL): Promise<ApiResult<EnrolledFaceDto>> {
   return request<EnrolledFaceDto>('/api/public/faces', {
     method: 'POST',
-    body: JSON.stringify({ drinkerId, embedding }),
+    body: JSON.stringify({ drinkerId, embedding, model }),
   });
 }
 

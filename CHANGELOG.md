@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A hands-free kiosk at `/kiosk/:slug` for non-touch all-in-one PCs such as the Dell
+  OptiPlex 7770. It shows the tap wall, runs the configured clock screensaver, and
+  uses the built-in webcam to wake the display. The Debian setup script runs Chromium
+  in X11 and uses the presence agent to switch the panel off and on through DPMS.
+  See the [all-in-one setup guide](docs/install/all-in-one.md).
+- Automatic face attribution while exactly one tap on the wall is pouring. A clear
+  match applies only to that live pour. An unmatched or ambiguous face follows the
+  tap's usual attribution rules, and guests can claim unclaimed pours from the phone menu.
+- An enrollment QR on the wall for new guests. The phone signs them up using its own
+  camera over HTTPS and stores a face template without arming the taps. Display pairing
+  returns the kiosk to its configured wall and preserves the phone-facing HTTPS address.
+- A **Face model** setting under **Settings → Integrations and alerts → Face sign-in**.
+  FaceRes is the default, MobileFaceNet is a lighter option, and FaceRes Deep is a
+  heavier option for GPU-equipped kiosks. Kegwall serves the bundled models locally,
+  preloads the selected model on the kiosk, and uses WebGL when available with a CPU fallback.
+
+### Changed
+
+- Face enrollment and matching use the selected model on the kiosk and on the phone.
+  The database upgrade labels existing face templates as FaceRes. Guests need a fresh
+  enrollment for each model they use, and switching back reuses previously saved
+  templates. Removing face data deletes templates for every model. See
+  [face sign-in and re-enrollment](docs/setup/face-sign-in.md#changing-models).
+- The face scan requires one face in frame. An open kiosk refreshes its settings after
+  a model change, and the server rejects uploads from a stale model to keep templates
+  and probes compatible.
+- The display agent sends its presence token in the authorization header and records
+  a panel power state after its command succeeds.
+- Repository ignore rules cover local assistant settings, credentials, planning notes,
+  private reference files, and generated reports. The bundled face models and their
+  license are included in the web build.
+
 ## [2.1.0](https://github.com/dlommm/Kegwall/compare/v2.0.0...v2.1.0) (2026-10-24)
 
 Kegwall 2.1 is a polish release on top of the 2.0 redesign: the admin gets real contrast and

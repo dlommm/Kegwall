@@ -1,3 +1,4 @@
+import { DEFAULT_FACE_MODEL, FACE_MODELS, type FaceModel } from '../../../../server/core/faceModels.js';
 import { useState } from 'react';
 import type { Settings } from '../../../../server/db/settings.js';
 import { MQTT_DEFAULTS, type GroupProps } from './shared';
@@ -205,22 +206,21 @@ function PresenceBlock() {
   );
 }
 
-/** Face sign-in card (Task 9, Plan B; same group as PresenceBlock above — both are small
- * global on/off + a couple of plain fields, no masking needed): `faceSignIn.enabled` gates
- * the tablet's face camera pipeline entirely (off = the tablet never starts it, and
- * `POST /api/public/faces` 403s — see routes/public.ts), and `faceSignIn.threshold` is the
- * cosine-similarity match threshold `matchFace` (lib/faceRecognition.ts) compares
- * candidates against. Both are plain fields — unlike every masked-secret block on this
- * page there's no Replace affordance, just an ordinary checkbox + number input saved
- * through the normal `patchSettings` path. Client-side clamps the range to match the
- * schema's own `min(0.3).max(0.95)` (db/settings.ts) so a typo gets a clear inline message
- * instead of a raw 400 from the server. */
+const FACE_MODEL_OPTIONS: Record<FaceModel, { label: string; detail: string }> = {
+  faceres: { label: 'FaceRes (default)', detail: 'The standard model. Uses existing Kegwall face enrollments.' },
+  mobilefacenet: { label: 'MobileFaceNet (lightweight)', detail: 'Smaller model for phones and lower-powered kiosks.' },
+  'faceres-deep': { label: 'FaceRes Deep (heavier)', detail: 'Larger model to try on hardware with GPU acceleration.' },
+};
+
 function FaceSignInBlock({ settings, onSaved }: GroupProps) {
   const cfg = settings.faceSignIn;
   const [enabled, setEnabled] = useState(cfg.enabled);
   const [threshold, setThreshold] = useState(String(cfg.threshold));
+  const savedModel = cfg.model ?? DEFAULT_FACE_MODEL;
+  const [model, setModel] = useState(savedModel);
+  const modelChanged = model !== savedModel;
 
-  const dirty = enabled !== cfg.enabled || threshold !== String(cfg.threshold);
+  const dirty = enabled !== cfg.enabled || threshold !== String(cfg.threshold) || modelChanged;
 
   const { submitting, error, handleSubmit } = useSettingsGroupForm({
     dirty,
@@ -230,7 +230,7 @@ function FaceSignInBlock({ settings, onSaved }: GroupProps) {
       if (!Number.isFinite(parsed) || parsed < 0.3 || parsed > 0.95) {
         return 'Match threshold must be between 0.3 and 0.95.';
       }
-      return { faceSignIn: { enabled, threshold: parsed } };
+      return { faceSignIn: { enabled, threshold: parsed, model } };
     },
   });
 
@@ -248,10 +248,25 @@ function FaceSignInBlock({ settings, onSaved }: GroupProps) {
     >
       <h3 className="channels-group__block-title">Face sign-in</h3>
       <p className="admin-page-quiet">
-        Lets the tablet recognize a returning drinker&rsquo;s face and sign them in
-        automatically. Off by default — nothing runs on the tablet until this is enabled.
+        Uses the kiosk camera to recognize enrolled pourers. Face models run on the device.
       </p>
       <Switch className="settings-toggle" data-testid="settings-integrations-facesignin-enabled" checked={enabled} onCheckedChange={setEnabled} label={<>Enable face sign-in</>} />
+      <label className="admin-field">
+        <span>Face model</span>
+        <select
+          value={model}
+          aria-describedby="face-model-detail face-model-enrollment"
+          onChange={(event) => setModel(event.target.value as FaceModel)}
+        >
+          {FACE_MODELS.map((option) => (
+            <option key={option} value={option}>{FACE_MODEL_OPTIONS[option].label}</option>
+          ))}
+        </select>
+      </label>
+      <p id="face-model-detail" className="admin-page-quiet">{FACE_MODEL_OPTIONS[model].detail}</p>
+      <p id="face-model-enrollment" className={modelChanged ? 'beer-form__notice' : 'admin-page-quiet'} role={modelChanged ? 'status' : undefined}>
+        Guests need to re-enroll if they’ve never used the selected model. Switching back restores their previous enrollments.
+      </p>
       <label className="admin-field">
         <span>Match threshold</span>
         <input

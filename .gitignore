@@ -3,6 +3,7 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+coverage/
 
 # Runtime data (SQLite DB, label images) — never commit
 /data/
@@ -17,6 +18,28 @@ playwright-report/
 esp32/secrets.yaml
 *.keystore
 *.jks
+/.aws/
+
+# Local assistant settings, planning, and audit output
+/.agents/
+/.claude/
+/.codex/
+/.planning/
+/.superpowers/
+/.taste-skill/
+/AGENTS.md
+/CLAUDE.md
+/IMPLEMENTATION_LOG.md
+/docs/reviews/
+/docs/superpowers/
+/scripts/e2eAudit.ts
+/scripts/phase5AuditScreenshots.ts
+
+# Local vendor reference material
+/docs/kegtron/Intro.md
+/docs/kegtron/Notify.md
+/docs/kegtron/kegtron-pro.v2.yaml
+/docs/kegtron/*.pdf
 
 # Local build artifacts (scripts/build-kegwall-iso.sh, android/)
 /.iso-build/

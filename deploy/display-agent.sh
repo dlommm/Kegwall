@@ -20,8 +20,9 @@ apply() { # $1 = active|screensaver|off  (screensaver is an ON state for the pan
   local want=on
   [ "$1" = "off" ] && want=off
   [ "$want" = "$last_state" ] && return
-  last_state="$want"
-  if [ "$want" = "off" ]; then bash -c "$SCREEN_OFF_CMD"; else bash -c "$SCREEN_ON_CMD"; fi
+  local command="$SCREEN_ON_CMD"
+  [ "$want" = "off" ] && command="$SCREEN_OFF_CMD"
+  if bash -c "$command"; then last_state="$want"; fi
 }
 
 while true; do
@@ -29,8 +30,9 @@ while true; do
   # `data: {"state":"..."}` lines and ignores `: ping` comments.
   # NOTE: the while-read runs in a pipeline subshell, so `last_state` dedup resets
   # per connection (harmless — worst case one redundant ON command per reconnect).
-  curl -sN --max-time 0 \
-    "$KEGWALL_URL/api/presence/stream?wall=$KEGWALL_WALL&token=$KEGWALL_TOKEN" \
+  curl -sN --connect-timeout 5 --max-time 0 \
+    --header "Authorization: Bearer $KEGWALL_TOKEN" \
+    "$KEGWALL_URL/api/presence/stream?wall=$KEGWALL_WALL" \
   | while IFS= read -r line; do
       case "$line" in
         data:*) state=$(printf '%s' "$line" | sed -n 's/.*"state":"\([a-z]*\)".*/\1/p')

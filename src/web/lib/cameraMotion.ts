@@ -10,7 +10,9 @@ export interface CameraMotionOptions {
   intervalMs?: number;
   /** Fraction (0-1) of pixels that must cross the luma delta to count as motion. */
   threshold?: number;
-  /** Test seam — defaults to `navigator.mediaDevices.getUserMedia`. */
+  /** Dedicated kiosks must sample even if the panel puts the browser in the background. */
+  runWhenHidden?: boolean;
+  /** Defaults to `navigator.mediaDevices.getUserMedia`. */
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
 }
 
@@ -56,6 +58,7 @@ export async function startCameraMotion(
     onMotion,
     intervalMs = 500,
     threshold = 0.05,
+    runWhenHidden = false,
     getUserMedia = (constraints: MediaStreamConstraints) => (
       navigator.mediaDevices.getUserMedia(constraints)
     ),
@@ -94,7 +97,8 @@ export async function startCameraMotion(
   let stopped = false;
 
   const captureFrame = () => {
-    if (stopped || document.visibilityState === 'hidden') return;
+    if (stopped || (!runWhenHidden && document.visibilityState === 'hidden')
+      || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     ctx.drawImage(video, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
     const currentFrame = ctx.getImageData(0, 0, FRAME_WIDTH, FRAME_HEIGHT).data;
     if (previousFrame && diffFraction(previousFrame, currentFrame) > threshold) onMotion();
@@ -107,5 +111,6 @@ export async function startCameraMotion(
     stopped = true;
     clearInterval(intervalId);
     stream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
   };
 }

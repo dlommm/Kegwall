@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { openDb } from '../../src/server/db/db.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ describe('migrations', { timeout: 30_000 }, () => {
     db.close();
     // reopen: migrations must not re-run/fail
     const db2 = openDb(dir);
-    expect(db2.prepare('SELECT COUNT(*) c FROM schema_migrations').get()).toEqual({ c: 24 });
+    expect(db2.prepare('SELECT COUNT(*) c FROM schema_migrations').get()).toEqual({ c: 25 });
     db2.close();
   });
 
@@ -60,6 +60,7 @@ describe('migrations', { timeout: 30_000 }, () => {
       '001_initial.sql', '002_unique_active_keg.sql', '003_on_deck_status.sql',
       '004_tap_default_drinker.sql', '005_keg_type.sql', '006_pour_quality.sql', '007_logs.sql', '008_locations_displays.sql', '009_feature_pack.sql', '010_remove_locations.sql', '011_wall_devices.sql', '012_govee_monitors.sql', '013_tap_hidden.sql', '014_host_stats.sql', '015_udp_activity.sql', '016_face_embeddings.sql', '017_faces_log_source.sql', '018_display_token.sql', '019_cost_suppliers.sql', '020_games.sql', '021_pours_drinker_index.sql',
       '022_pair_code_expiry.sql', '023_cleaning_reminders.sql', '024_keg_kicked_at.sql',
+      '025_face_embedding_model.sql',
     ]);
     const idx = upgraded.prepare(`SELECT name FROM sqlite_master WHERE type='index'`)
       .all().map((r: any) => r.name);
@@ -95,6 +96,7 @@ describe('migrations', { timeout: 30_000 }, () => {
       '001_initial.sql', '002_unique_active_keg.sql', '003_on_deck_status.sql',
       '004_tap_default_drinker.sql', '005_keg_type.sql', '006_pour_quality.sql', '007_logs.sql', '008_locations_displays.sql', '009_feature_pack.sql', '010_remove_locations.sql', '011_wall_devices.sql', '012_govee_monitors.sql', '013_tap_hidden.sql', '014_host_stats.sql', '015_udp_activity.sql', '016_face_embeddings.sql', '017_faces_log_source.sql', '018_display_token.sql', '019_cost_suppliers.sql', '020_games.sql', '021_pours_drinker_index.sql',
       '022_pair_code_expiry.sql', '023_cleaning_reminders.sql', '024_keg_kicked_at.sql',
+      '025_face_embedding_model.sql',
     ]);
 
     const keg = upgraded.prepare('SELECT * FROM kegs WHERE id = 1').get() as any;
@@ -183,6 +185,7 @@ describe('migrations', { timeout: 30_000 }, () => {
       '001_initial.sql', '002_unique_active_keg.sql', '003_on_deck_status.sql',
       '004_tap_default_drinker.sql', '005_keg_type.sql', '006_pour_quality.sql', '007_logs.sql', '008_locations_displays.sql', '009_feature_pack.sql', '010_remove_locations.sql', '011_wall_devices.sql', '012_govee_monitors.sql', '013_tap_hidden.sql', '014_host_stats.sql', '015_udp_activity.sql', '016_face_embeddings.sql', '017_faces_log_source.sql', '018_display_token.sql', '019_cost_suppliers.sql', '020_games.sql', '021_pours_drinker_index.sql',
       '022_pair_code_expiry.sql', '023_cleaning_reminders.sql', '024_keg_kicked_at.sql',
+      '025_face_embedding_model.sql',
     ]);
     db.close();
   });
@@ -213,6 +216,7 @@ describe('migrations', { timeout: 30_000 }, () => {
       '001_initial.sql', '002_unique_active_keg.sql', '003_on_deck_status.sql',
       '004_tap_default_drinker.sql', '005_keg_type.sql', '006_pour_quality.sql', '007_logs.sql', '008_locations_displays.sql', '009_feature_pack.sql', '010_remove_locations.sql', '011_wall_devices.sql', '012_govee_monitors.sql', '013_tap_hidden.sql', '014_host_stats.sql', '015_udp_activity.sql', '016_face_embeddings.sql', '017_faces_log_source.sql', '018_display_token.sql', '019_cost_suppliers.sql', '020_games.sql', '021_pours_drinker_index.sql',
       '022_pair_code_expiry.sql', '023_cleaning_reminders.sql', '024_keg_kicked_at.sql',
+      '025_face_embedding_model.sql',
     ]);
 
     const keg = upgraded.prepare('SELECT * FROM kegs WHERE id = 1').get() as any;
@@ -404,6 +408,22 @@ describe('migrations', { timeout: 30_000 }, () => {
     const pour = upgraded.prepare('SELECT * FROM pours WHERE drinker_id = 1').get() as any;
     expect(pour).toMatchObject({ keg_id: 1, volume_ml: 400, drinker_id: 1 });
     upgraded.close();
+  });
+
+  it('labels pre-025 face templates as FaceRes without changing their contents', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ktdash-'));
+    const db = new Database(join(dir, 'app.db'));
+    const oldMigrations = mkdtempSync(join(tmpdir(), 'ktdash-pre025-'));
+    for (const name of readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith('.sql') && file < '025')) {
+      writeFileSync(join(oldMigrations, name), readFileSync(join(MIGRATIONS_DIR, name)));
+    }
+    runMigrations(db, oldMigrations);
+    db.prepare("INSERT INTO users (display_name, is_drinker, created_at) VALUES ('Sam', 1, '2026-11-28')").run();
+    db.prepare("INSERT INTO face_embeddings (drinker_id, embedding, created_at) VALUES (1, '[0.1,0.2]', '2026-11-28')").run();
+    runMigrations(db);
+    expect(db.prepare('SELECT model, embedding FROM face_embeddings').get())
+      .toEqual({ model: 'faceres', embedding: '[0.1,0.2]' });
+    db.close();
   });
 
   it('opens with a 5s busy_timeout pragma set explicitly by openDb', () => {

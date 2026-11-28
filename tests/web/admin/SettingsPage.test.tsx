@@ -65,7 +65,7 @@ function baseSettings(overrides: Partial<Settings> = {}): Settings {
     motionSources: [],
     quietHours: null,
     presenceWebhookToken: null,
-    faceSignIn: { enabled: false, threshold: 0.6 },
+    faceSignIn: { enabled: false, threshold: 0.6, model: 'faceres' },
     displays: { enforceToken: false },
     alertChannels: {},
     ...overrides,
@@ -729,7 +729,7 @@ describe('SettingsPage', () => {
       it('saves the face sign-in toggle and threshold', async () => {
         (getSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings() });
         (patchSettings as Mock).mockResolvedValue({
-          ok: true, data: baseSettings({ faceSignIn: { enabled: true, threshold: 0.7 } }),
+          ok: true, data: baseSettings({ faceSignIn: { enabled: true, threshold: 0.7, model: 'faceres' } }),
         });
         render(<SettingsPage />);
         await screen.findByTestId('settings-group-integrations');
@@ -740,8 +740,24 @@ describe('SettingsPage', () => {
         await flush();
 
         expect(patchSettings).toHaveBeenCalledWith(
-          expect.objectContaining({ faceSignIn: { enabled: true, threshold: 0.7 } }),
+          expect.objectContaining({ faceSignIn: { enabled: true, threshold: 0.7, model: 'faceres' } }),
         );
+      });
+
+      it('warns about re-enrollment and saves the selected model', async () => {
+        const faceSignIn = { enabled: true, threshold: 0.6, model: 'faceres-deep' } as const;
+        (getSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings() });
+        (patchSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings({ faceSignIn }) });
+        render(<SettingsPage />);
+        await screen.findByTestId('settings-group-integrations');
+
+        fireEvent.click(screen.getByTestId('settings-integrations-facesignin-enabled'));
+        fireEvent.change(screen.getByLabelText('Face model'), { target: { value: 'faceres-deep' } });
+        expect(screen.getByText(/Guests need to re-enroll/)).toHaveAttribute('role', 'status');
+        fireEvent.click(screen.getByTestId('settings-integrations-facesignin-save'));
+        await flush();
+        expect(patchSettings).toHaveBeenCalledWith({ faceSignIn });
+        expect(screen.getByLabelText('Face model')).toHaveValue('faceres-deep');
       });
 
       it('rejects a threshold outside 0.3-0.95 without submitting', async () => {
@@ -760,7 +776,7 @@ describe('SettingsPage', () => {
       it('does NOT show the "Sources restarted" notice — faceSignIn backs no ingest source', async () => {
         (getSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings() });
         (patchSettings as Mock).mockResolvedValue({
-          ok: true, data: baseSettings({ faceSignIn: { enabled: true, threshold: 0.6 } }),
+          ok: true, data: baseSettings({ faceSignIn: { enabled: true, threshold: 0.6, model: 'faceres' } }),
         });
         render(<SettingsPage />);
         await screen.findByTestId('settings-group-integrations');

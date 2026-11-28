@@ -1,5 +1,10 @@
 # Set up face sign-in
 
+For a non-touch screen with a built-in camera, see the
+[hands-free all-in-one kiosk](../install/all-in-one.md). New guests enroll
+from a phone QR and returning guests can be recognized while pouring.
+
+
 Face sign-in lets the pourer tablet recognize a returning drinker's face and offer to
 sign them in — one tap instead of hunting for your avatar in the grid. It's a
 **convenience feature, not a security feature**: it saves a search through the avatar
@@ -21,17 +26,14 @@ embedding.
 - **Opt-in.** Nothing is captured or matched until a drinker taps "Add my face" on the
   tablet themselves. Face sign-in is also off system-wide by default (below).
 - **Embeddings only, not photos.** The server stores a numeric embedding per sample —
-  never the camera frame or any image. Up to 5 samples per drinker are kept (adding a
-  6th quietly evicts the oldest).
+  never the camera frame or any image. Up to five samples per drinker per model are kept.
+  The sixth sample for a model replaces its oldest sample.
 - **Deletable, self-serve or by an admin.** A drinker can remove their own face data
   from the tablet's armed screen at any time; an admin can also delete a drinker's face
   data from the Users page. Deleting removes every stored sample immediately.
-- **Same trust class as the rest of the tablet/wall API.** Embeddings are exposed over
-  `GET /api/public/faces` on the trusted LAN, unauthenticated — the same model as the
-  pourer avatar grid (`/api/public/pourers`) and the public leaderboard. If your LAN
-  isn't a trusted LAN, this isn't a feature you should turn on (see
-  [docker.md's reverse-proxy/HTTPS notes](../install/docker.md#reverse-proxy-and-https)
-  for exposing Kegwall beyond a trusted LAN generally).
+- **Matching stays on the Kegwall server.** The browser computes and sends a probe
+  embedding. The enrolled templates stay on the server, and the public face status
+  endpoint reports the enabled state and selected model.
 
 ## Enable it
 
@@ -39,6 +41,14 @@ embedding.
 
 - **Enable face sign-in** — off by default; nothing runs on any tablet until this is
   checked.
+- **Face model** — choose **FaceRes (default)**, **MobileFaceNet (lightweight)**,
+  or **FaceRes Deep (heavier)**. Start with FaceRes on existing installations.
+  MobileFaceNet uses a smaller model for phones and lower-powered kiosks.
+  FaceRes Deep has larger weights and is an option to try on a GPU-equipped
+  kiosk. Once saved, the choice applies to every kiosk and enrollment device.
+  [Upstream model details](https://github.com/vladmandic/human/wiki/Models).
+  Kegwall bundles the optional model files from
+  [Human Models 3.0.4](https://www.npmjs.com/package/@vladmandic/human-models/v/3.0.4).
 - **Match threshold** — a number from `0.3` to `0.95` (default `0.6`). This is a cosine
   similarity cutoff: higher means a candidate face has to look *more* like a stored
   sample before the tablet offers a match; lower means it takes less similarity to
@@ -50,6 +60,21 @@ embedding.
     match and stays silent rather than guessing — so tightening the threshold mostly
     trades "offers a match" for "asks you to just tap your avatar instead," not for
     wrong answers.
+
+## Changing models
+
+Each model generates its own face template. Guests who have never enrolled with
+the newly selected model need a fresh camera capture. Changing models keeps the
+old templates, and switching back makes them usable again. Deleting face data
+removes the templates for every model.
+
+To add a new template to an existing pourer profile, select that profile in the
+pourer kiosk and choose **Add my face**. At a non-touch wall, the same
+`/tablet/<wall-slug>` page can be opened on a phone with access to Kegwall over
+HTTPS. This flow temporarily arms the selected profile, so do it between pours
+and choose **Sign out** when finished. The wall enrollment QR creates new pourer
+profiles. Existing guests should use their existing profile to keep their pour
+history together.
 
 ## Enroll a face
 
@@ -95,7 +120,7 @@ retry, distinct from an honest "no face found."
   settle down, remove and re-enroll (stale samples from bad lighting can drag the
   average down).
 - **Model files fail to load / face sign-in silently never activates.** Models are
-  self-hosted at `/models/` (blazeface, facemesh, faceres — no external CDN calls). If
+  self-hosted at `/models/` (BlazeFace, FaceMesh and the selected recognition model). If
   those 404, the web build didn't ship them; rebuild (`npm run build`) and confirm
   `dist/web/models/` exists.
 - **A drinker wants their face data gone.** They can do it themselves from the tablet's

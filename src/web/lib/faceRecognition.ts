@@ -1,3 +1,5 @@
+import type { Config, Human } from '@vladmandic/human';
+import { DEFAULT_FACE_MODEL, type FaceModel } from '../../server/core/faceModels.js';
 /** Cosine similarity in [−1, 1]; 0 when either vector has zero norm (a degenerate
  * embedding must never accidentally "match" everything). */
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -39,62 +41,100 @@ export function bestMatch(
 const VIDEO_WIDTH = 320;
 const VIDEO_HEIGHT = 240;
 
-/** Module-level singleton so every pipeline run (and every embedding call) shares one
- * loaded model instead of re-downloading weights. `@vladmandic/human` is dynamically
- * imported here — not at module top-level — so it's code-split out of the main bundle
- * and only fetched once a face-sign-in flow actually starts. `modelBasePath: '/models/'`
- * points at this repo's self-hosted assets (Task 4); the library's own default points at
- * a CDN, which the "no CDN calls" constraint rules out. Everything except face
- * detect+mesh+description is disabled — this pipeline only ever needs an embedding. */
-let humanPromise: Promise<unknown> | null = null;
+// Human caches graphs at module scope. Serialize model changes and inference so a
+// graph cannot switch between capturing a probe and labeling it for the server.
+let active: { model: FaceModel; human: Human } | undefined;
+let modelQueue = Promise.resolve();
 
-export function loadHuman(): Promise<unknown> {
-  if (!humanPromise) {
-    humanPromise = import('@vladmandic/human').then((m) => {
-      const human = new m.default({
+function withModel<T>(model: FaceModel, run: (human: Human) => T | Promise<T>): Promise<T> {
+  const operation = modelQueue.then(async () => {
+    if (active?.model !== model) {
+      const { default: Human } = await import('@vladmandic/human');
+      if (active) {
+        for (const graph of Object.values(active.human.models.models)) graph?.dispose();
+        active.human.reset();
+        active = undefined;
+      }
+      const face: Config['face'] = {
+        enabled: true,
+        detector: { maxDetected: 2, rotation: false },
+        mesh: { enabled: true },
+        attention: { enabled: false },
+        iris: { enabled: false },
+        emotion: { enabled: false },
+        antispoof: { enabled: false },
+        liveness: { enabled: false },
+        gear: { enabled: false },
+        description: { enabled: model !== 'mobilefacenet', modelPath: `${model}.json`, skipFrames: 0 },
+      };
+      // Human supports the alternative in its runtime, but FaceConfig omits it.
+      if (model === 'mobilefacenet') {
+        Object.assign(face, { mobilefacenet: { enabled: true, modelPath: 'mobilefacenet.json', skipFrames: 0 } });
+      }
+      const human = new Human({
         modelBasePath: '/models/',
         filter: { enabled: false },
-        face: {
-          enabled: true,
-          detector: { maxDetected: 1, rotation: false },
-          mesh: { enabled: true },
-          iris: { enabled: false },
-          emotion: { enabled: false },
-          antispoof: { enabled: false },
-          liveness: { enabled: false },
-          description: { enabled: true },
-        },
+        face,
         body: { enabled: false },
         hand: { enabled: false },
         object: { enabled: false },
         gesture: { enabled: false },
         warmup: 'none',
       });
-      return human;
-    });
-  }
-  return humanPromise;
+      try {
+        const webgl = await human.tf.setBackend('webgl').catch(() => false);
+        await human.load({ backend: webgl ? 'webgl' : 'cpu' });
+        const descriptor = human.models.models[model === 'mobilefacenet' ? 'mobilefacenet' : 'faceres'];
+        if (!descriptor?.inputs.length || !human.models.models.blazeface?.inputs.length) {
+          throw new Error('Face model could not be loaded');
+        }
+        active = { model, human };
+      } catch (error) {
+        human.reset();
+        throw error;
+      }
+    }
+    return run(active.human);
+  });
+  modelQueue = operation.then(() => {}, () => {});
+  return operation;
 }
 
-/** Runs one detect pass on `video` and returns the first detected face's embedding, or
- * `null` when no face is present. `human` is untyped (`unknown`) because callers only
+export function loadHuman(model: FaceModel = DEFAULT_FACE_MODEL): Promise<unknown> {
+  return withModel(model, () => ({
+    detect: (video: HTMLVideoElement) => withModel(model, (human) => human.detect(video)),
+  }));
+}
+
+/** Runs one detect pass on `video` and returns an embedding only for a single face. `human` is untyped (`unknown`) because callers only
  * ever obtain it from `loadHuman`/`loadHumanFn` — this is the one place that trusts its
  * shape. */
 export async function computeEmbedding(
   human: unknown, video: HTMLVideoElement,
 ): Promise<number[] | null> {
   const res = await (human as any).detect(video);
-  const emb = res?.face?.[0]?.embedding;
+  const emb = res?.face?.length === 1 ? res.face[0].embedding : null;
   return Array.isArray(emb) && emb.length ? Array.from(emb) : null;
 }
 
-export interface FacePipelineOptions {
-  /** Matches a probe embedding — SERVER-SIDE now: the caller posts the embedding to
-   * `POST /api/public/faces/match` and resolves the returned `{drinkerId, score}` (or null).
-   * The enrolled corpus never reaches the browser, so a leaked client can't exfiltrate the
-   * biometric templates. */
+type FacePipelineAction = {
+  /** Match against the server-side face directory. */
   matchEmbedding: (embedding: number[]) => Promise<MatchCandidate | null>;
-  onCandidate: (c: MatchCandidate) => void;
+  onCandidate: (candidate: MatchCandidate) => void;
+  onEmbedding?: never;
+} | {
+  /** Capture a single embedding for a new profile. */
+  onEmbedding: (embedding: number[]) => void;
+  matchEmbedding?: never;
+  onCandidate?: never;
+};
+
+export type FacePipelineOptions = FacePipelineAction & {
+  model?: FaceModel;
+  onTimeout?: () => void;
+  maxRunMs?: number;
+  preview?: HTMLVideoElement;
+  onReady?: () => void;
   /** Ms between detect passes. */
   intervalMs?: number;
   /** Self-stop after this long without a single detected face. */
@@ -143,12 +183,18 @@ export async function startFacePipeline(
   const {
     matchEmbedding,
     onCandidate,
+    onEmbedding,
+    onTimeout,
+    maxRunMs,
+    preview,
+    onReady,
+    model = DEFAULT_FACE_MODEL,
     intervalMs = 750,
     noFaceStopMs = 30_000,
     getUserMedia = (constraints: MediaStreamConstraints) => (
       navigator.mediaDevices.getUserMedia(constraints)
     ),
-    loadHumanFn = loadHuman,
+    loadHumanFn = () => loadHuman(model),
     computeEmbeddingFn = computeEmbedding,
     signal,
   } = opts;
@@ -163,12 +209,16 @@ export async function startFacePipeline(
   const stopLiveStream = () => liveStream?.getTracks().forEach((track) => track.stop());
   signal?.addEventListener('abort', stopLiveStream, { once: true });
 
-  const getUserMediaPromise = getUserMedia({
-    video: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT },
-    audio: false,
-  }).then((s) => {
+  let capture: Promise<MediaStream>;
+  try {
+    capture = getUserMedia({ video: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT }, audio: false });
+  } catch (error) {
+    capture = Promise.reject(error);
+  }
+  let abandoned = false;
+  const getUserMediaPromise = capture.then((s) => {
     liveStream = s;
-    if (signal?.aborted) s.getTracks().forEach((track) => track.stop());
+    if (abandoned || signal?.aborted) s.getTracks().forEach((track) => track.stop());
     return s;
   });
   const loadHumanPromise = loadHumanFn().then((h) => {
@@ -181,6 +231,7 @@ export async function startFacePipeline(
   try {
     [stream, human] = await Promise.all([getUserMediaPromise, loadHumanPromise]);
   } catch {
+    abandoned = true;
     signal?.removeEventListener('abort', stopLiveStream);
     // Whichever of the two rejected, don't leave the other's eventual settlement as a
     // dangling unhandled rejection, and release any stream that did come up.
@@ -196,7 +247,7 @@ export async function startFacePipeline(
     return null;
   }
 
-  const video = document.createElement('video');
+  const video = preview ?? document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   video.srcObject = stream;
@@ -211,30 +262,46 @@ export async function startFacePipeline(
 
   const dispose = () => {
     stopped = true;
+    clearTimeout(deadline);
     clearInterval(intervalId);
     stream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
   };
 
+  function timeout() {
+    dispose();
+    onTimeout?.();
+  }
+
+  let detecting = false;
   const tick = () => {
-    if (stopped || document.visibilityState === 'hidden') return;
+    if (stopped || detecting || document.visibilityState === 'hidden') return;
+    detecting = true;
     void computeEmbeddingFn(human, video).then(async (embedding) => {
       if (stopped) return; // disposed while this detect pass was in flight
       if (!embedding) {
         sinceLastFaceMs += intervalMs;
-        if (sinceLastFaceMs >= noFaceStopMs) dispose();
+        if (sinceLastFaceMs >= noFaceStopMs) timeout();
         return;
       }
       sinceLastFaceMs = 0;
+      if (onEmbedding) {
+        dispose();
+        onEmbedding(embedding);
+        return;
+      }
       const candidate = await matchEmbedding(embedding);
       if (stopped) return; // disposed while the server match was in flight
       if (candidate) {
-        onCandidate(candidate); // at most once — dispose() below stops further ticks
         dispose();
+        onCandidate(candidate);
       }
-    });
+    }).catch(() => {}).finally(() => { detecting = false; });
   };
 
+  const deadline = maxRunMs === undefined ? undefined : setTimeout(timeout, maxRunMs);
   const intervalId = setInterval(tick, intervalMs);
+  onReady?.();
 
   return dispose;
 }

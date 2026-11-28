@@ -1,3 +1,4 @@
+import { DEFAULT_FACE_MODEL, FACE_MODELS } from '../core/faceModels.js';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import { ValidationError } from '../core/errors.js';
@@ -254,7 +255,8 @@ export const settingsSchema = z.object({
   faceSignIn: z.object({
     enabled: z.boolean().default(false),
     threshold: z.number().min(0.3).max(0.95).default(0.6),
-  }).default({ enabled: false, threshold: 0.6 }),
+    model: z.enum(FACE_MODELS).default(DEFAULT_FACE_MODEL),
+  }).default({ enabled: false, threshold: 0.6, model: DEFAULT_FACE_MODEL }),
   // Phase 5 Task 2: per-channel config for the automation engine's notify action
   // (`notify/channels/*.ts`). Each channel is independently optional (a site might only
   // configure ntfy, or nothing at all) AND independently nullable (explicit `null` clears

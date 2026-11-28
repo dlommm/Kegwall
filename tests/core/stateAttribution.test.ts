@@ -95,6 +95,23 @@ describe('StateManager tablet attribution (Pour Wall overhaul Phase 3)', () => {
     expect(attributed).toHaveBeenCalledTimes(1);
   });
 
+  it('uses a face match only for its live pour, even across late backfill and a second pour', () => {
+    const guest = createDrinker(db, { displayName: 'Sam' });
+    bus.emit('pour_started', { monitor: ref, ts: '2026-07-29T01:00:00.000Z' });
+    const first = sm.getTapStates()[0]!.livePourId!;
+    expect(sm.assignFaceToLivePour(tapId, first, guest.id)).toBe(true);
+    expect(sm.assignFaceToLivePour(tapId, first, guest.id)).toBe(false);
+    emitPour(324, '2026-07-29T00:58:00.000Z');
+    expect(sm.getTapStates()[0]!.livePourId).toBe(first);
+    emitPour(372, '2026-07-29T01:00:07.000Z');
+    bus.emit('pour_started', { monitor: ref, ts: '2026-07-29T01:00:10.000Z' });
+    expect(sm.assignFaceToLivePour(tapId, first, guest.id)).toBe(false);
+    emitPour(300, '2026-07-29T01:00:17.000Z');
+    expect(db.prepare('SELECT drinker_id FROM pours ORDER BY id').all()).toEqual([
+      { drinker_id: null }, { drinker_id: guest.id }, { drinker_id: null },
+    ]);
+  });
+
   it('stores a quality score computed from the pour_started/progress sample stream', () => {
     // A steady 500ms-interval stream: constant flow → top score.
     bus.emit('pour_started', { monitor: ref, ts: '2026-07-29T01:00:00.000Z' });

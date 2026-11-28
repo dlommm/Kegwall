@@ -17,6 +17,8 @@ const AdminApp = lazy(() => import('./routes/admin/AdminApp'));
 // in the entry chunk: it is tiny and is the first thing an unpaired screen shows.
 const WallPage = lazy(() => import('./routes/WallPage').then((m) => ({ default: m.WallPage })));
 const MenuPage = lazy(() => import('./routes/MenuPage').then((m) => ({ default: m.MenuPage })));
+const FaceRegistrationPage = lazy(() => import('./routes/FaceRegistrationPage'));
+const AllInOnePage = lazy(() => import('./routes/AllInOnePage'));
 const TabletPage = lazy(() => import('./routes/TabletPage').then((m) => ({ default: m.TabletPage })));
 const BoardPage = lazy(() => import('./routes/BoardPage').then((m) => ({ default: m.BoardPage })));
 
@@ -38,6 +40,8 @@ export default function App() {
           rather than a "Loading…" flash on a TV. */}
       <Route path="/wall/:slug" element={<DisplayPairingGate><Suspense fallback={null}><WallPage /></Suspense></DisplayPairingGate>} />
       <Route path="/menu" element={<DisplayPairingGate><Suspense fallback={null}><MenuPage /></Suspense></DisplayPairingGate>} />
+      <Route path="/enroll" element={<Suspense fallback={null}><FaceRegistrationPage /></Suspense>} />
+      <Route path="/kiosk/:slug" element={<DisplayPairingGate allInOne><Suspense fallback={null}><AllInOnePage /></Suspense></DisplayPairingGate>} />
       <Route path="/tablet/:slug" element={<DisplayPairingGate><Suspense fallback={null}><TabletPage /></Suspense></DisplayPairingGate>} />
       <Route path="/board" element={<DisplayPairingGate><Suspense fallback={null}><BoardPage /></Suspense></DisplayPairingGate>} />
       {/* /display is the pairing entry itself — never gated. */}

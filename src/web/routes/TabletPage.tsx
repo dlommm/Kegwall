@@ -134,16 +134,13 @@ export function TabletPage() {
   // disabled defaults so a slow first fetch never accidentally satisfies the
   // "directory enabled" guard before GET /api/public/faces actually answers.
   const [faces, setFaces] = useState<FaceDirectory>({ enabled: false });
-
+  const faceRequest = useRef(0);
   const loadFaces = useCallback(() => {
-    getFaces().then((result) => {
-      if (result.ok) setFaces(result.data);
+    const current = ++faceRequest.current;
+    void getFaces().then((result) => {
+      if (result.ok && faceRequest.current === current) setFaces(result.data);
     });
   }, []);
-
-  useEffect(() => {
-    loadFaces();
-  }, [loadFaces]);
 
   // Task 10: the server-pushed display power stage rides the same /ws socket as
   // pour_attributed below — onWsMessage is chained in alongside it.
@@ -172,6 +169,12 @@ export function TabletPage() {
   const {
     wall, taps, units, servingSizeMl, stale, connected, loading, notFound,
   } = useWallData(slug, { onMessage: handleWsMessage });
+
+  // Refresh on reconnect in case the selected model changed while the tablet was offline.
+  useEffect(() => {
+    loadFaces();
+    return () => { faceRequest.current += 1; };
+  }, [connected, loadFaces]);
 
   // F3 fix: same dead-server fallback as WallPage -- see that file's comment. A dead
   // server can't push a fresh display_power frame, so a stale `'off'` would otherwise

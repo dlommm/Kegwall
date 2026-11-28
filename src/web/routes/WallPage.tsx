@@ -28,6 +28,8 @@ import {
 import { BannerLane } from '../components/BannerLane';
 import { GameStrip } from '../components/GameStrip';
 import { ScreenCare } from '../components/ScreenCare';
+import { useAllInOneCamera } from '../lib/useAllInOneCamera';
+import { MenuQr } from '../wall/looks/lookKit';
 import { useDisplayPower } from '../lib/displayPower';
 // Styles only this route tree uses (split out of index.css in Kegwall V2 M1).
 import './wall.css';
@@ -135,7 +137,7 @@ const PARTY_MODE_OVERRIDES: Record<string, string> = { '--accent': '#ff2fb0' };
  * the bound monitor's latest telemetry row — so it's derived from all of the wall's taps
  * below (not just the current page) and passed through.
  */
-export function WallPage() {
+export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean; guestOrigin?: string }) {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
   const reducedMotion = usePrefersReducedMotion();
@@ -199,8 +201,12 @@ export function WallPage() {
     setMoment(next);
     if (next) setTimeout(showNextMoment, MOMENT_MS);
   }, []);
+  const [faceVersion, setFaceVersion] = useState(0);
   const handleWsMessage = useCallback((msg: unknown) => {
     onWsMessage(msg);
+    if (allInOne && (msg as { type?: string } | null)?.type === 'faces_changed') {
+      setFaceVersion((version) => version + 1);
+    }
     if (isWallMomentEvent(msg)) {
       if (momentsEnabledRef.current?.[msg.kind]) {
         momentQueue.current.push(msg);
@@ -228,7 +234,7 @@ export function WallPage() {
     }
     // Any other/unrecognized `type` is silently ignored (same "unknown types are
     // harmless" contract useTapStates' snapshot handling already has).
-  }, [push, onWsMessage, showNextMoment]);
+  }, [allInOne, push, onWsMessage, showNextMoment]);
 
   // Countdown timer cleanup on unmount -- doesn't touch state (nothing to revert to on an
   // unmounted page), just prevents a dangling setTimeout outliving the component.
@@ -250,6 +256,13 @@ export function WallPage() {
   const effectiveStage = stale || !connected ? 'active' : stage;
 
   const baseConfig = wall?.config ?? null;
+  const faceEnabled = useAllInOneCamera(
+    allInOne && wall !== null && !stale && connected,
+    baseConfig?.displayPower?.cameraMotion ?? false,
+    taps,
+    wake,
+    faceVersion,
+  );
   // Per-display overrides (7c) merge over the wall's own config: look, theme
   // id (keeping the wall's token overrides), and takeover style.
   const config = useMemo(() => {
@@ -373,7 +386,8 @@ export function WallPage() {
   }
 
   const title = config.header.title ?? wall.name;
-  const menuUrl = `${window.location.origin}/menu`;
+  const menuUrl = `${guestOrigin ?? window.location.origin}/menu`;
+  const enrollmentUrl = allInOne && faceEnabled && guestOrigin ? `${guestOrigin}/enroll` : null;
   // Party mode layers a fixed accent override on top of the wall's OWN configured theme
   // (id + its own overrides untouched) -- see PARTY_MODE_OVERRIDES' doc comment above.
   const theme = partyMode
@@ -442,6 +456,11 @@ export function WallPage() {
             finish={config.takeover?.finish}
           />
           {moment && <WallMoment moment={moment} />}
+          {enrollmentUrl && (
+            <div className="wall-kiosk-enrollment" data-testid="kiosk-enrollment-qr">
+              <MenuQr url={enrollmentUrl} size={100} label="Scan to enroll for face sign-in" />
+            </div>
+          )}
           <PlaylistBar views={rotationViews} activeIndex={rotationIndex} />
           {/* Additive live game strip (redesign 5c) — renders itself only when a game runs. */}
           <GameStrip />

@@ -22,6 +22,7 @@ and wiki are updated with every change).
 | --- | --- |
 | [install/native-wall.md](install/native-wall.md) | **Native** flutter-pi wall client vs the **chromium** kiosk, and how to tell which mode a screen runs (`/etc/kegwall/display-mode`, `GET /api/system/urls`) |
 | [install/android-tablet.md](install/android-tablet.md) | Android kiosk APK for the kegerator pourer tablet (CI-built, sideloaded) |
+| [install/all-in-one.md](install/all-in-one.md) | Hands-free wall with camera wake, face attribution, and QR enrollment |
 | [install/display-agent.md](install/display-agent.md) | Zero-dependency agent for real screen power-off (DPMS/backlight) driven by presence |
 
 ## Devices & integrations

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { getMenu } from '../lib/api';
 
 /**
@@ -11,14 +11,21 @@ import { getMenu } from '../lib/api';
  * page renders immediately either way — the probe only ever *redirects*, never blocks — so
  * there's no blank flash on the common path.
  */
-export function DisplayPairingGate({ children }: { children: ReactNode }) {
+export function DisplayPairingGate({ children, allInOne = false }: { children: ReactNode; allInOne?: boolean }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const guestOrigin = params.get('guestOrigin');
   useEffect(() => {
     let cancelled = false;
     getMenu().then((r) => {
-      if (!cancelled && !r.ok && r.status === 401) navigate('/display', { replace: true });
+      if (!cancelled && !r.ok && r.status === 401) {
+        const query = new URLSearchParams();
+        if (allInOne) query.set('mode', 'kiosk');
+        if (allInOne && guestOrigin) query.set('guestOrigin', guestOrigin);
+        navigate({ pathname: '/display', search: query.toString() }, { replace: true });
+      }
     });
     return () => { cancelled = true; };
-  }, [navigate]);
+  }, [navigate, allInOne, guestOrigin]);
   return <>{children}</>;
 }

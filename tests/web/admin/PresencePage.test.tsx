@@ -84,7 +84,7 @@ function baseSettings(overrides: Partial<Settings> = {}): Settings {
     motionSources: [],
     quietHours: null,
     presenceWebhookToken: null,
-    faceSignIn: { enabled: false, threshold: 0.6 },
+    faceSignIn: { enabled: false, threshold: 0.6, model: 'faceres' },
     displays: { enforceToken: false },
     alertChannels: {},
     ...overrides,

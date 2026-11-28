@@ -330,3 +330,14 @@
   from { opacity: 0; transform: translateX(2.5%); }
   to { opacity: 1; transform: translateX(0); }
 }
+
+.wall-kiosk-enrollment {
+  position: absolute;
+  right: calc(28 * var(--u));
+  bottom: calc(34 * var(--u));
+  z-index: 32;
+  padding: calc(10 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: var(--color-ground, var(--bg));
+  color: var(--color-ink-1, var(--text));
+}

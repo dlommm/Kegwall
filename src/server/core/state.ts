@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { monitorRefKey, type EventBus, type MonitorRef } from './events.js';
 import { listTaps, getTap } from '../db/taps.js';
@@ -29,6 +30,8 @@ export interface TapState {
   lastPour: { ts: string; volumeMl: number } | null;
   pouring: boolean;
   curServMl: number | null;
+  /** Identifies a single live monitor pour for hands-free face attribution. */
+  livePourId?: string;
   monitorOnline: boolean;
   /** Hidden taps stay in this (admin-consumed) snapshot but are filtered off every
    * public surface: the wall payload's allowedTapIds excludes them server-side, the
@@ -90,8 +93,17 @@ export interface DeviceKegInfo {
   ts: string;
 }
 
+interface LivePour {
+  pouring: true;
+  curServMl: number;
+  livePourId: string;
+  startedAtMs: number;
+  kegId: number | undefined;
+  faceDrinkerId?: number;
+}
+
 export class StateManager {
-  private live = new Map<string, { pouring: boolean; curServMl: number | null }>();
+  private live = new Map<string, LivePour>();
   // Test-pour overlay, keyed by tapId (independent of any bound monitor), so `simulatePour`
   // works even before Kegtron devices are wired. Read in getTapStates alongside `live`.
   private simLive = new Map<number, { pouring: boolean; curServMl: number }>();
@@ -110,6 +122,20 @@ export class StateManager {
     private bus: EventBus,
     private tabletArm?: TabletArmRegistry,
   ) {}
+
+  assignFaceToLivePour(tapId: number, livePourId: string, drinkerId: number): boolean {
+    const tap = getTap(this.db, tapId);
+    if (!tap || tap.hidden) return false;
+    const keg = getActiveKegForTap(this.db, tapId);
+    if (!keg) return false;
+    for (const pour of this.live.values()) {
+      if (pour.livePourId !== livePourId || pour.kegId !== keg.id) continue;
+      if (pour.faceDrinkerId !== undefined) return false;
+      pour.faceDrinkerId = drinkerId;
+      return true;
+    }
+    return false;
+  }
 
   start(): void {
     const changed = (ts: string) => this.bus.emit('state_changed', { scope: 'taps', ts });
@@ -140,28 +166,40 @@ export class StateManager {
     // not-yet-discovered device counts as enabled — discovery upserts it soon after).
     const refEnabled = (ref: MonitorRef) => getMonitorByRef(this.db, ref)?.enabled !== false;
 
+    const startLivePour = (monitor: MonitorRef, ts: string, curServMl: number): LivePour => {
+      const tapId = resolveTapForRef(this.db, monitor);
+      return {
+        pouring: true, curServMl, livePourId: randomUUID(), startedAtMs: Date.parse(ts),
+        kegId: tapId === null ? undefined : getActiveKegForTap(this.db, tapId)?.id,
+      };
+    };
+
     this.bus.on('pour_started', (e) => {
       if (!refEnabled(e.monitor)) return;
-      this.live.set(monitorRefKey(e.monitor), { pouring: true, curServMl: 0 });
+      this.live.set(monitorRefKey(e.monitor), startLivePour(e.monitor, e.ts, 0));
       this.samples.begin(e.monitor, Date.parse(e.ts));
       changed(e.ts);
     });
 
     this.bus.on('pour_progress', (e) => {
       if (!refEnabled(e.monitor)) return;
-      this.live.set(monitorRefKey(e.monitor), { pouring: true, curServMl: e.curServMl });
+      const key = monitorRefKey(e.monitor);
+      const active = this.live.get(key);
+      if (active) active.curServMl = e.curServMl;
+      else this.live.set(key, startLivePour(e.monitor, e.ts, e.curServMl));
       this.samples.progress(e.monitor, Date.parse(e.ts), e.curServMl);
       changed(e.ts);
     });
 
     this.bus.on('pour_completed', (e) => {
-      // Live pouring state always clears on completion, even when the pour itself turns
-      // out to be a duplicate report — the physical pour did finish, only the recorded
-      // transaction is suppressed.
-      this.live.delete(monitorRefKey(e.monitor));
-      // Samples are taken (and cleared) unconditionally so a suppressed duplicate
-      // doesn't leave a stale run to pollute the next pour's score.
-      const samples = this.samples.take(e.monitor);
+      // Clear the matching live pour even for a duplicate completion. An older
+      // backfilled completion must leave the current pour and its face match intact.
+      const monitorKey = monitorRefKey(e.monitor);
+      const live = this.live.get(monitorKey);
+      const matchingLive = live && Date.parse(e.ts) >= live.startedAtMs ? live : undefined;
+      if (!live || matchingLive) this.live.delete(monitorKey);
+      // A duplicate can clear its own samples, but never those of a newer live pour.
+      const samples = !live || matchingLive ? this.samples.take(e.monitor) : [];
       if (refEnabled(e.monitor) && this.deduper.shouldRecord(e.monitor, e.volumeMl, e.ts)) {
         const tapId = resolveTapForRef(this.db, e.monitor);
         // The persisted twin check backs up the in-memory deduper, which is empty after a
@@ -177,11 +215,12 @@ export class StateManager {
             // Only a pour that finished AFTER arming is theirs — a late cloud backfill of
             // an older pour must not be credited to whoever is standing at the tablet.
             const armedDrinkerId = this.tabletArm?.consume(Date.now(), Date.parse(e.ts)) ?? null;
+            const faceDrinkerId = matchingLive?.kegId === keg.id ? matchingLive?.faceDrinkerId : undefined;
             const tap = getTap(this.db, tapId);
             const { pour } = recordPourTx(this.db, {
               kegId: keg.id, ts: e.ts, volumeMl: e.volumeMl,
               durationMs: e.durationMs, source: e.source,
-              drinkerId: armedDrinkerId ?? tap?.defaultDrinkerId ?? null,
+              drinkerId: armedDrinkerId ?? faceDrinkerId ?? tap?.defaultDrinkerId ?? null,
               quality: computePourQuality(samples),
             });
             const drinker = pour.drinkerId != null ? getUser(this.db, pour.drinkerId) : null;
@@ -314,7 +353,8 @@ export class StateManager {
       const beer = keg ? beersById.get(keg.beerId) ?? null : null;
       const mon = monitors.find((m) => m.tapId === tap.id);
       const key = mon ? monitorRefKey({ type: mon.type, identifier: mon.identifier, portIndex: mon.portIndex }) : null;
-      const live = (key ? this.live.get(key) : undefined) ?? this.simLive.get(tap.id);
+      const monitorPour = key ? this.live.get(key) : undefined;
+      const live = monitorPour ?? this.simLive.get(tap.id);
       const lastPourRow = keg ? lastPourByKeg.get(keg.id) : undefined;
       const temp = mon ? deviceTemp(mon.type, mon.identifier) : null;
       const avgRating = beer ? avgRatingByBeer.get(beer.id) ?? null : null;
@@ -340,6 +380,7 @@ export class StateManager {
         lastPour: lastPourRow ? { ts: lastPourRow.ts, volumeMl: lastPourRow.volumeMl } : null,
         pouring: live?.pouring ?? false,
         curServMl: live?.curServMl ?? null,
+        ...(monitorPour ? { livePourId: monitorPour.livePourId } : {}),
         monitorOnline: key ? this.online.get(key) ?? true : false,
         hidden: tap.hidden,
         temp,

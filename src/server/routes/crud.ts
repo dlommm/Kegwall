@@ -706,6 +706,10 @@ export async function crudRoutes(app: FastifyInstance, dataDir = './data') {
     // secret placeholders ('••••...'); sanitizePatch drops/merges those so
     // they never overwrite the real stored secrets (see settings.ts).
     const sanitized = app.ctx.settings.sanitizePatch(body);
+    const incomingFace = (req.body as { faceSignIn?: { model?: unknown } }).faceSignIn;
+    if (sanitized.faceSignIn && incomingFace && !Object.hasOwn(incomingFace, 'model')) {
+      sanitized.faceSignIn.model = app.ctx.settings.get('faceSignIn').model;
+    }
     const restartSources = SOURCE_RESTART_KEYS.some((k) => requestedKeys.has(k) && k in sanitized);
     for (const [k, v] of Object.entries(sanitized)) {
       if (!requestedKeys.has(k)) continue;
@@ -721,6 +725,9 @@ export async function crudRoutes(app: FastifyInstance, dataDir = './data') {
     // displayUnits (and siteName) ride the wall payload — nudge open wall clients.
     if (requestedKeys.has('displayUnits') || requestedKeys.has('siteName')) {
       app.ctx.bus.emit('state_changed', { scope: 'walls', ts: new Date().toISOString() });
+    }
+    if (requestedKeys.has('faceSignIn')) {
+      app.ctx.bus.emit('state_changed', { scope: 'faces', ts: new Date().toISOString() });
     }
     return app.ctx.settings.masked();
   });

@@ -1,0 +1,61 @@
+.face-registration {
+  min-height: 100svh;
+  padding: max(2rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    max(2rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+}
+
+.face-registration__content {
+  width: min(100%, 28rem);
+  margin-inline: auto;
+}
+
+.face-registration__content,
+.face-registration__content form,
+.face-registration__content label {
+  display: grid;
+  gap: 1rem;
+}
+
+.face-registration h1 {
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.face-registration input,
+.face-registration button {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  border-radius: 6px;
+  font-size: 1rem;
+}
+
+.face-registration button {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.face-registration button:disabled {
+  opacity: 0.65;
+}
+
+.face-registration video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  background: #000;
+  transform: scaleX(-1);
+}
+
+.face-registration a {
+  width: fit-content;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: underline;
+}

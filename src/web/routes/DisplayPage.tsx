@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { pairDisplay, getDisplayView } from '../lib/api';
 import { setDisplayToken } from '../lib/displayToken';
 import './display.css';
@@ -33,6 +33,10 @@ function saveDisplayId(id: number): void {
  */
 export function DisplayPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const surface = params.get('mode') === 'kiosk' ? 'kiosk' : 'wall';
+  const guestOrigin = surface === 'kiosk' ? params.get('guestOrigin') : null;
+  const guestQuery = guestOrigin ? `&guestOrigin=${encodeURIComponent(guestOrigin)}` : '';
   const [code, setCode] = useState('');
   const [status, setStatus] = useState<'checking' | 'unpaired' | 'pairing' | 'no-wall'>('checking');
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +49,7 @@ export function DisplayPage() {
     }
     getDisplayView(existing).then((result) => {
       if (result.ok && result.data.wallSlug) {
-        navigate(`/wall/${result.data.wallSlug}?display=${result.data.id}`, { replace: true });
+        navigate(`/${surface}/${result.data.wallSlug}?display=${result.data.id}${guestQuery}`, { replace: true });
       } else if (result.ok) {
         setStatus('no-wall');
       } else {
@@ -53,7 +57,7 @@ export function DisplayPage() {
         setStatus('unpaired');
       }
     });
-  }, [navigate]);
+  }, [navigate, surface, guestQuery]);
 
   async function submit() {
     const trimmed = code.trim();
@@ -71,7 +75,7 @@ export function DisplayPage() {
     // reads from now on (see lib/displayToken.ts). Returned once, on pair only.
     if (result.data.token) setDisplayToken(result.data.token);
     if (result.data.wallSlug) {
-      navigate(`/wall/${result.data.wallSlug}?display=${result.data.id}`, { replace: true });
+      navigate(`/${surface}/${result.data.wallSlug}?display=${result.data.id}${guestQuery}`, { replace: true });
     } else {
       setStatus('no-wall');
     }

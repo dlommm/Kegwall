@@ -15,7 +15,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     // Face sign-in (Plan B): self-host human's model files — the app must never
-    // reach a CDN. Only the three models the face pipeline uses are shipped.
+    // reach a CDN. The optional recognition models are already in public/models.
     // `root` above is src/web, so node_modules is two levels up; stripBase
     // flattens the copy so files land directly in <outDir>/models, not
     // nested under models/../../node_modules/....
