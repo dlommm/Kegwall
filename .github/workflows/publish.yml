@@ -1,8 +1,8 @@
 # Kegwall — release artifacts. Called by release.yml for each new vX.Y.Z tag, or run by
 # hand (Actions → Publish → Run workflow):
 #
-#   - with a `tag`: (re)publish that release — Docker image, signed APK, ISO, all attached
-#     to the existing GitHub Release;
+#   - with a `tag`: publish images to GHCR and, when configured, Docker Hub. Attach the
+#     signed APK and installer ISO to the existing GitHub Release;
 #   - without a tag: a test build of the selected branch — debug-signed APK, Flutter bundle
 #     and a dev ISO as workflow artifacts only; nothing is pushed or attached.
 #
@@ -51,10 +51,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: docker-hub
+        name: Check Docker Hub configuration
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Docker Hub publishing needs the DOCKERHUB_USERNAME repository variable and DOCKERHUB_TOKEN Actions secret.'
+          fi
+      - name: Log in to Docker Hub
+        if: steps.docker-hub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/kegwall
+          images: |
+            ghcr.io/${{ github.repository_owner }}/kegwall
+            name=docker.io/${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}/kegwall,enable=${{ steps.docker-hub.outputs.enabled }}
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.tag }}
             type=raw,value=latest,enable=${{ !contains(inputs.tag, '-') }}

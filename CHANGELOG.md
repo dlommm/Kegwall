@@ -1,7 +1,5 @@
 # Changelog
 
-## Unreleased
-
 ### Added
 
 - A hands-free kiosk at `/kiosk/:slug` for non-touch all-in-one PCs such as the Dell
@@ -35,6 +33,8 @@
 - Repository ignore rules cover local assistant settings, credentials, planning notes,
   private reference files, and generated reports. The bundled face models and their
   license are included in the web build.
+- The release workflow can publish the same amd64 and arm64 container image to GitHub
+  Container Registry and Docker Hub once Docker Hub credentials are configured.
 
 ## [2.1.0](https://github.com/dlommm/Kegwall/compare/v2.0.0...v2.1.0) (2026-10-24)
 
