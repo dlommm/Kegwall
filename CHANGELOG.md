@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.0](https://github.com/dlommm/Kegwall/compare/v2.1.0...v2.2.0) (2026-11-28)
+
+### Features
+
+* add hands-free kiosk and selectable face models ([e6fbd0e](https://github.com/dlommm/Kegwall/commit/e6fbd0e066bff9315321e0c0e9f60335abc3c3cb))
+
+### Documentation
+
+* describe every 2.1.0 change in the changelog ([20bdc34](https://github.com/dlommm/Kegwall/commit/20bdc34e77c4dd945c66d2987ac8be517597579d))
+
+### Build & CI
+
+* accept a Docker Hub username from Actions secrets ([1f5dd2d](https://github.com/dlommm/Kegwall/commit/1f5dd2d1f3cc2aced436347bbcc707787e897c2b))
+* promote only the newest stable container release ([ee8c26e](https://github.com/dlommm/Kegwall/commit/ee8c26ee2a7652140d823340fb7224f241d9b7a4))
+* publish configured releases to Docker Hub ([493ab8f](https://github.com/dlommm/Kegwall/commit/493ab8f6dd00bdcfa587c524edf6658f2210fa09))
+
 ### Added
 
 - A hands-free kiosk at `/kiosk/:slug` for non-touch all-in-one PCs such as the Dell
