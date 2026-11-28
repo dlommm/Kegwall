@@ -37,9 +37,15 @@ jobs:
     if: inputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    concurrency:
+      group: kegwall-container-release
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
+    env:
+      GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/kegwall
+      DOCKERHUB_IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE || vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME || github.repository_owner }}/kegwall
     steps:
       - uses: actions/checkout@v5
         with:
@@ -74,12 +80,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            ghcr.io/${{ github.repository_owner }}/kegwall
-            name=docker.io/${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME || github.repository_owner }}/kegwall,enable=${{ steps.docker-hub.outputs.enabled }}
+            ${{ env.GHCR_IMAGE }}
+            name=${{ env.DOCKERHUB_IMAGE }},enable=${{ steps.docker-hub.outputs.enabled }}
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.tag }}
-            type=raw,value=latest,enable=${{ !contains(inputs.tag, '-') }}
-      - uses: docker/build-push-action@v6
+          flavor: latest=false
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -88,6 +95,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Promote the newest stable release to latest
+        if: ${{ !contains(inputs.tag, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          DOCKERHUB_ENABLED: ${{ steps.docker-hub.outputs.enabled }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$TAG" != "$newest" ]]; then
+            echo "Keeping latest on $newest."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$GHCR_IMAGE:latest" "$GHCR_IMAGE@$IMAGE_DIGEST"
+          if [[ "$DOCKERHUB_ENABLED" == true ]]; then
+            docker buildx imagetools create --tag "$DOCKERHUB_IMAGE:latest" "$DOCKERHUB_IMAGE@$IMAGE_DIGEST"
+          fi
 
   # Tablet kiosk APK (android/ — a WebView wrapper around /tablet/:slug). A release build
   # needs the ANDROID_KEYSTORE_* repository secrets (docs/install/android-tablet.md) and
