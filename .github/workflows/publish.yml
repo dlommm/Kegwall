@@ -54,28 +54,28 @@ jobs:
       - id: docker-hub
         name: Check Docker Hub configuration
         env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           else
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
-            echo '::warning::Docker Hub publishing needs the DOCKERHUB_USERNAME repository variable and DOCKERHUB_TOKEN Actions secret.'
+            echo '::warning::Docker Hub publishing needs DOCKERHUB_USERNAME as a repository variable or Actions secret, and the DOCKERHUB_TOKEN Actions secret.'
           fi
       - name: Log in to Docker Hub
         if: steps.docker-hub.outputs.enabled == 'true'
         uses: docker/login-action@v3
         with:
           registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME }}
+          username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: |
             ghcr.io/${{ github.repository_owner }}/kegwall
-            name=docker.io/${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}/kegwall,enable=${{ steps.docker-hub.outputs.enabled }}
+            name=docker.io/${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME || github.repository_owner }}/kegwall,enable=${{ steps.docker-hub.outputs.enabled }}
           tags: |
             type=semver,pattern={{version}},value=${{ inputs.tag }}
             type=raw,value=latest,enable=${{ !contains(inputs.tag, '-') }}
