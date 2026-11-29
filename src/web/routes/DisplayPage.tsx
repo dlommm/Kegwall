@@ -107,7 +107,7 @@ export function DisplayPage() {
       <p className="display-page__hint">
         Type the six-character code shown in Kegwall under Screens → Displays → Pair a screen.
       </p>
-      <div className="display-page__row">
+      <form className="display-page__row" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <input
           type="text"
           className="display-page__code font-tabular"
@@ -117,21 +117,19 @@ export function DisplayPage() {
           placeholder="K7KWQD"
           aria-label="Pairing code"
           autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit();
-          }}
         />
         <button
-          type="button"
+          type="submit"
           className="display-page__pair"
           data-testid="display-pair-button"
           disabled={status === 'pairing' || code.trim() === ''}
-          onClick={submit}
         >
           {status === 'pairing' ? 'Pairing…' : 'Pair'}
         </button>
-      </div>
+      </form>
       {error && <p className="display-page__error" role="alert" data-testid="display-pair-error">{error}</p>}
     </main>
   );

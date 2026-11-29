@@ -524,6 +524,7 @@
 .adm-state--failed { color: var(--danger); }
 
 .adm-table-wrap {
+  position: relative;
   max-width: 100%;
   overflow-x: auto;
   /* A list is one panel on the page (Kegwall 2.1 contrast). */
@@ -1202,7 +1203,10 @@
   }
 
   .adm-top__brand {
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 50vw;
+    margin-right: 0;
     font-size: 22px;
   }
 
@@ -1215,18 +1219,21 @@
   .adm-page__head {
     flex-direction: column;
     align-items: stretch;
-    gap: 16px;
-    margin-top: 12px;
-    padding: 20px 18px;
+    gap: 12px;
+    margin: 12px 0 20px;
+    padding: 16px;
   }
 
   .adm-page__title {
-    margin-top: 18px;
-    font-size: 32px;
+    margin-top: 16px;
+    font-size: clamp(1.5rem, 7vw, 1.875rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
   }
 
   .adm-page__sub {
-    font-size: 17px;
+    margin-top: 8px;
+    font-size: 1rem;
   }
 
   .adm-drawer {
@@ -1234,6 +1241,7 @@
     left: 0;
     width: 100vw;
     max-height: 88vh;
+    max-height: 88dvh;
     padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
     border-radius: 22px 22px 0 0;
   }
@@ -1241,4 +1249,9 @@
   @media (prefers-reduced-motion: no-preference) {
     .adm-drawer[data-state='open'] { animation-name: adm-sheet-in; }
   }
+}
+
+@media (max-width: 360px) {
+  .adm-top { padding-inline: 12px; }
+  .adm-top__bar { gap: 8px; }
 }

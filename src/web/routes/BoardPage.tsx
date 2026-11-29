@@ -53,10 +53,12 @@ export function BoardPage() {
     <ThemeProvider className="board-page">
       {data ? (
         // The leaderboard is drawn on the 1920 × 1080 stage, like every wall view (Kegwall V2).
-        <Stage surface="board">
-          {error && <p role="alert">Couldn’t refresh the leaderboard. Showing the last loaded results.</p>}
-          <LeaderboardBoard data={data} units={units} title={siteName} onWindowChange={setWindow} />
-        </Stage>
+        <main className="board-page__frame">
+          <Stage surface="board" className="board-page__stage">
+            {error && <p role="alert">Couldn’t refresh the leaderboard. Showing the last loaded results.</p>}
+            <LeaderboardBoard data={data} units={units} title={siteName} onWindowChange={setWindow} />
+          </Stage>
+        </main>
       ) : (
         <main className="board-page__loading" data-testid="board-page-loading">
           <p>{error ?? 'Loading the leaderboard…'}</p>

@@ -203,7 +203,7 @@ export function KegsPage() {
       {status === 'loaded' && (
         <>
           {kegs.length > 0 && (
-            <div className="adm-kpis">
+            <div className="adm-kpis adm-kegs-summary">
               <div className="adm-kpi"><b>{onTap}</b><span>on tap</span></div>
               <div className="adm-kpi"><b>{onDeck}</b><span>on deck</span></div>
               <div className="adm-kpi">
@@ -233,7 +233,7 @@ export function KegsPage() {
               </EmptyState>
             </div>
           ) : (
-            <Table data-testid="kegs-table">
+            <Table className="adm-keg-table" data-testid="kegs-table">
               <thead>
                 <tr>
                   <th scope="col">Keg</th>
@@ -257,10 +257,10 @@ export function KegsPage() {
                       </div>
                     </td>
                     <td className={k.status === 'kicked' || k.status === 'archived' ? 'adm-sub' : undefined}>{statusText(k)}</td>
-                    <td data-testid={`keg-supplier-${k.id}`}>{k.supplierName ?? '—'}</td>
-                    <td className="adm-num" data-testid={`keg-cost-${k.id}`}>{money(k.costCents)}</td>
-                    <td className="adm-num">{money(perPintCents(k) === null ? null : Math.round(perPintCents(k)!))}</td>
-                    <td className="adm-num">{money(k.depositCents)}</td>
+                    <td data-testid={`keg-supplier-${k.id}`}><span className="adm-keg-table__label">Supplier</span>{k.supplierName ?? '—'}</td>
+                    <td className="adm-num" data-testid={`keg-cost-${k.id}`}><span className="adm-keg-table__label">Cost</span>{money(k.costCents)}</td>
+                    <td className="adm-num"><span className="adm-keg-table__label">Per pint</span>{money(perPintCents(k) === null ? null : Math.round(perPintCents(k)!))}</td>
+                    <td className="adm-num"><span className="adm-keg-table__label">Deposit</span>{money(k.depositCents)}</td>
                     <td className="adm-actions">
                       <Button variant="quiet" data-testid={`keg-edit-${k.id}`} onClick={() => openEdit(k)}>Edit</Button>
                     </td>

@@ -79,3 +79,38 @@ test('the kiosk: every control is at least 44 px', async ({ page }) => {
   await expect(page.getByTestId('tablet-signup')).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
 });
+
+test('pairing and the leaderboard fit a phone and keep their controls tappable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${baseURL}/display`);
+  await expect(page.getByRole('heading', { name: 'Pair this display' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await smallTargets(page)).toEqual([]);
+
+  await page.goto(`${baseURL}/board`);
+  await expect(page.getByTestId('leaderboard-board')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await smallTargets(page)).toEqual([]);
+  await page.getByTestId('board-window-week').click();
+  await expect(page.getByTestId('board-window-week')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Presence exposes both zone actions and saves timer changes on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const setup = await page.request.post(`${baseURL}/api/auth/setup`, {
+    data: { username: 'operator', displayName: 'Operator', password: 'local-test-password' },
+  });
+  expect(setup.ok()).toBe(true);
+  await page.goto(`${baseURL}/admin/presence`);
+  const sleep = page.getByTestId('zone-sleep-main');
+  await expect(sleep).toBeVisible();
+  const bounds = await sleep.boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+
+  const expand = page.getByRole('button', { name: 'Set timers for them' });
+  if (await expand.isVisible()) await expand.click();
+  await page.getByTestId('dp-saver-main').fill('5');
+  await page.getByTestId('dp-save-main').click();
+  await expect(page.getByTestId('dp-row-main').getByRole('status')).toHaveText('Saved');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

@@ -81,34 +81,41 @@ export function HaSetupWizard({ settings, onSaved, onCancel }: HaSetupWizardProp
 
   return (
     <div className="ha-wizard" data-testid="ha-wizard">
-      <p className="admin-page-quiet" data-testid="ha-wizard-step">Step {step} of 3</p>
+      <p className="adm-sr-only" role="status" data-testid="ha-wizard-step">Step {step} of 3</p>
+      <ol className="ha-wizard__steps" aria-label="Setup steps">
+        {['Broker', 'Discovery', 'Publish'].map((label, index) => (
+          <li key={label} aria-current={index + 1 === step ? 'step' : undefined}>{label}</li>
+        ))}
+      </ol>
 
       {step === 1 && (
         <div data-testid="ha-wizard-broker">
           <h2 className="font-display">Connect your MQTT broker</h2>
           <p className="admin-page-quiet">
-            Home Assistant discovery rides your MQTT broker. Enter its address and credentials.
+            Enter the broker address and any credentials it requires.
           </p>
           <label className="admin-field">
             <span>Broker URL</span>
             <input
-              data-testid="ha-wizard-url" value={url}
+              data-testid="ha-wizard-url" inputMode="url" autoCapitalize="none" spellCheck={false} value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="mqtt://homeassistant.local:1883"
             />
           </label>
-          <label className="admin-field">
-            <span>Username (optional)</span>
-            <input data-testid="ha-wizard-username" value={username} onChange={(e) => setUsername(e.target.value)} />
-          </label>
-          <label className="admin-field">
-            <span>Password</span>
-            <input
-              type="password" data-testid="ha-wizard-password" value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={configured ? 'Leave blank to keep the current password' : ''}
-            />
-          </label>
+          <div className="ha-wizard__credentials">
+            <label className="admin-field">
+              <span>Username (optional)</span>
+              <input data-testid="ha-wizard-username" value={username} onChange={(e) => setUsername(e.target.value)} />
+            </label>
+            <label className="admin-field">
+              <span>Password</span>
+              <input
+                type="password" data-testid="ha-wizard-password" value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={configured ? 'Leave blank to keep the current password' : ''}
+              />
+            </label>
+          </div>
           <div className="ha-wizard__actions">
             <button
               type="button" data-testid="ha-wizard-test"
@@ -116,12 +123,12 @@ export function HaSetupWizard({ settings, onSaved, onCancel }: HaSetupWizardProp
             >
               {test.status === 'testing' ? 'Testing…' : 'Test connection'}
             </button>
-            {test.status === 'ok' && <span className="ha-wizard__result ha-wizard__result--ok" data-testid="ha-wizard-test-ok">✓ {test.detail}</span>}
-            {test.status === 'fail' && <span className="ha-wizard__result ha-wizard__result--fail" data-testid="ha-wizard-test-fail">✕ {test.detail}</span>}
+            {test.status === 'ok' && <span role="status" className="ha-wizard__result ha-wizard__result--ok" data-testid="ha-wizard-test-ok">✓ {test.detail}</span>}
+            {test.status === 'fail' && <span role="alert" className="ha-wizard__result ha-wizard__result--fail" data-testid="ha-wizard-test-fail">✕ {test.detail}</span>}
           </div>
           <div className="ha-wizard__nav">
             {onCancel && <button type="button" data-testid="ha-wizard-skip" onClick={onCancel}>Skip for now</button>}
-            <button type="button" data-testid="ha-wizard-next" disabled={!url.trim()} onClick={() => setStep(2)}>Next</button>
+            <button type="button" className="ha-wizard__primary" data-testid="ha-wizard-next" disabled={!url.trim()} onClick={() => setStep(2)}>Next</button>
           </div>
         </div>
       )}
@@ -140,7 +147,7 @@ export function HaSetupWizard({ settings, onSaved, onCancel }: HaSetupWizardProp
           </label>
           <div className="ha-wizard__nav">
             <button type="button" data-testid="ha-wizard-back" onClick={() => setStep(1)}>Back</button>
-            <button type="button" data-testid="ha-wizard-next-2" onClick={() => setStep(3)}>Next</button>
+            <button type="button" className="ha-wizard__primary" data-testid="ha-wizard-next-2" onClick={() => setStep(3)}>Next</button>
           </div>
         </div>
       )}
@@ -155,7 +162,7 @@ export function HaSetupWizard({ settings, onSaved, onCancel }: HaSetupWizardProp
           {saveError && <p className="admin-page-quiet ha-wizard__result--fail" data-testid="ha-wizard-save-error">{saveError}</p>}
           <div className="ha-wizard__nav">
             <button type="button" data-testid="ha-wizard-back-2" onClick={() => setStep(2)}>Back</button>
-            <button type="button" data-testid="ha-wizard-save" disabled={saving} onClick={save}>
+            <button type="button" className="ha-wizard__primary" data-testid="ha-wizard-save" disabled={saving} onClick={save}>
               {saving ? 'Saving…' : 'Enable & save'}
             </button>
           </div>
