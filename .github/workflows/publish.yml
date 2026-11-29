@@ -2,11 +2,11 @@
 # hand (Actions → Publish → Run workflow):
 #
 #   - with a `tag`: publish images to GHCR and, when configured, Docker Hub. Attach the
-#     signed APK and installer ISO to the existing GitHub Release;
+#     installable APK and installer ISO to the existing GitHub Release;
 #   - without a tag: a test build of the selected branch — debug-signed APK, Flutter bundle
 #     and a dev ISO as workflow artifacts only; nothing is pushed or attached.
 #
-# Only the image job gates anything; the APK, Flutter and ISO jobs are continue-on-error so
+# The Flutter and ISO jobs are continue-on-error so
 # a toolchain hiccup never blocks a release.
 name: Publish
 
@@ -112,13 +112,10 @@ jobs:
             docker buildx imagetools create --tag "$DOCKERHUB_IMAGE:latest" "$DOCKERHUB_IMAGE@$IMAGE_DIGEST"
           fi
 
-  # Tablet kiosk APK (android/ — a WebView wrapper around /tablet/:slug). A release build
-  # needs the ANDROID_KEYSTORE_* repository secrets (docs/install/android-tablet.md) and
-  # refuses to publish an unsigned/debug APK; a branch test build without them is
-  # debug-signed (its signature changes per build — uninstall before updating).
+  # The tagged APK is installable with Gradle's automatic debug signature when no
+  # stable signing secrets are set. A complete set of secrets still signs release builds.
   android-apk:
     runs-on: ubuntu-latest
-    continue-on-error: true
     permissions:
       contents: write
     steps:
@@ -143,21 +140,32 @@ jobs:
           ORG_GRADLE_PROJECT_keyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_keyPass: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
-          if [ -n "$ORG_GRADLE_PROJECT_keystoreB64" ]; then
+          signing_keys=0
+          for key in keystoreB64 keystorePass keyAlias keyPass; do
+            property="ORG_GRADLE_PROJECT_$key"
+            if [[ -n "${!property}" ]]; then ((signing_keys += 1)); fi
+          done
+          if [[ "$signing_keys" == 4 ]]; then
             gradle --no-daemon assembleRelease
             cp app/build/outputs/apk/release/app-release.apk ../kegwall-tablet.apk
-          elif [ -n "$TAG" ]; then
-            echo "Release build with no ANDROID_KEYSTORE_B64 — refusing to publish an unsigned/debug APK." >&2
-            exit 1
-          else
-            echo "No keystore (branch build) — building a debug-signed APK (uninstall before updating)."
+          elif [[ "$signing_keys" == 0 ]]; then
+            echo "::notice::Building a debug-signed sideload APK with a runner-generated key."
             gradle --no-daemon assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk ../kegwall-tablet.apk
+          else
+            echo "::error::Android stable signing needs all four secrets. Remove any partial configuration to use automatic debug signing."
+            exit 1
           fi
+      - name: Verify APK signature
+        run: |
+          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$apksigner"
+          "$apksigner" verify --print-certs kegwall-tablet.apk
       - uses: actions/upload-artifact@v4
         with:
           name: kegwall-tablet-apk
           path: kegwall-tablet.apk
+          if-no-files-found: error
       - name: Attach to the release
         if: env.TAG != ''
         env:

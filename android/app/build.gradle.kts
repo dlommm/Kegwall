@@ -13,8 +13,8 @@ android {
     applicationId = "app.kegwall.kiosk"
     minSdk = 23 // old kegerator tablets welcome (Android 6+)
     targetSdk = 34
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 20300
+    versionName = "2.3.0"
   }
 
   // Optional stable signing for install-over-the-top updates: provide the keystore as

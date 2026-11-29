@@ -225,9 +225,9 @@ with generated notes. The same run then builds the multi-arch (amd64 + arm64) im
 pushes it to `ghcr.io/dlommm/kegwall` as both `X.Y.Z` and `latest` (`latest` never moves on
 a prerelease tag), and attaches the tablet APK and the unattended-installer ISO to the
 release. Merging a `feat:`/`fix:` commit is the entire release process — commit messages are
-the release notes, so write them accordingly. Everything runs on the built-in
-`GITHUB_TOKEN`; the only secrets to configure are the optional `ANDROID_KEYSTORE_*` ones for a
-stably-signed APK (see [docs/install/android-tablet.md](docs/install/android-tablet.md)).
+the release notes, so write them accordingly. Android builds use a runner-generated debug
+certificate by default. Configure the optional Android signing secrets to ship builds that
+install over each other. [Android tablet setup](docs/install/android-tablet.md)
 
 ## Running from source (without Docker)
 

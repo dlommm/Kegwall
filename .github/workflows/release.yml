@@ -8,7 +8,7 @@
 #      generated notes is created. Commits that warrant no release (docs/chore/test)
 #      produce none;
 #   3. when a release was cut, calls publish.yml for that tag: the multi-arch Docker
-#      image on GHCR and Docker Hub when configured, plus the signed APK and installer ISO.
+#      image on GHCR and Docker Hub when configured, plus the installable APK and installer ISO.
 #
 # Tags pushed with the built-in GITHUB_TOKEN never trigger other workflows, which is why
 # publishing is chained here instead of hanging off a tag-push trigger.

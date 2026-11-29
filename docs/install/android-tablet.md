@@ -44,9 +44,10 @@ Permissions → Camera**; no reinstall needed.
 
 ## Updates
 
-Without a signing key, CI produces only branch test builds — **debug-signed** APKs whose signature changes every build, so
-Android refuses to install an update over the old one — **uninstall Kegwall first,
-then install the new APK**. (Your saved URL is lost on uninstall; it's one field.)
+GitHub Actions publishes a **debug-signed** APK for sideloading when no Android
+signing secrets are configured. The runner generates the key automatically. When
+a new APK uses a different key, **uninstall Kegwall before installing the new
+APK**. Save your kiosk URL first so you can re-enter it after reinstalling.
 
 To make updates install over the top, set up a signing key once:
 
@@ -59,9 +60,9 @@ base64 -i kegwall-kiosk.keystore | pbcopy   # macOS; use `base64 -w0` on Linux
 Then add four repository secrets on GitHub (Settings → Secrets and variables →
 Actions → **New repository secret**): `ANDROID_KEYSTORE_B64` (the base64 you just copied),
 `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS` (`kegwall`), `ANDROID_KEY_PASS`. From the
-next build on, the job produces (and every release requires) a release-signed APK with a stable signature. Keep the
-keystore file safe — losing it means one final uninstall/reinstall cycle with a new
-key.
+next build on, the job produces a release-signed APK with the same signature as
+long as those credentials remain configured. Keep the keystore safe for future
+updates.
 
 ## Notes
 
