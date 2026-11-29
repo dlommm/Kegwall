@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.3.0](https://github.com/dlommm/Kegwall/compare/v2.2.0...v2.3.0) (2026-11-29)
+
+### Features
+
+* **kiosk:** add native camera recovery, panel power and monitor enrollment ([f097721](https://github.com/dlommm/Kegwall/commit/f097721028f076163ba84f4286267ba2ab45db00))
+
+### Bug Fixes
+
+* **android:** publish an installable APK without a maintainer signing key ([8d39774](https://github.com/dlommm/Kegwall/commit/8d39774489a208ce968d85f3984c1b102bbd3de5))
+* **ui:** make the admin ledger, pairing and leaderboard usable on phones ([a2c8dd7](https://github.com/dlommm/Kegwall/commit/a2c8dd7e30e2eb10a2e1c0af7ca73c3c6ea9931d))
+
 ## [2.2.0](https://github.com/dlommm/Kegwall/compare/v2.1.0...v2.2.0) (2026-11-28)
 
 ### Features
