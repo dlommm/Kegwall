@@ -11,6 +11,14 @@
 * **android:** publish an installable APK without a maintainer signing key ([8d39774](https://github.com/dlommm/Kegwall/commit/8d39774489a208ce968d85f3984c1b102bbd3de5))
 * **ui:** make the admin ledger, pairing and leaderboard usable on phones ([a2c8dd7](https://github.com/dlommm/Kegwall/commit/a2c8dd7e30e2eb10a2e1c0af7ca73c3c6ea9931d))
 
+### Release highlights
+
+- Debian 13 native all-in-one kiosks now start Cage and Cog/WPE on the configured kiosk route. The private Cog build supports sandboxed, video-only camera access, and the browser validates frame delivery before reporting capture as healthy.
+- Native installs provision a wall-scoped display agent automatically. On systems with a supported sysfs backlight, the agent dims, powers down, and restores the panel. Displays & Presence shows browser camera diagnostics and backlight power readback.
+- Guests can scan the monitor QR, consent on their phone, and confirm at the monitor. The kiosk captures and saves three face templates while the phone reports progress and offers account access.
+- The admin layout, keg ledger, Presence controls, Home Assistant setup, display pairing, phone leaderboard, and enrollment forms fit narrow screens more comfortably.
+- GitHub releases include an installable Android APK without requiring a maintainer signing key. The fallback APK uses a runner-generated debug certificate. If the next APK uses a different certificate, uninstall the old APK and re-enter the kiosk URL after reinstalling.
+
 ## [2.2.0](https://github.com/dlommm/Kegwall/compare/v2.1.0...v2.2.0) (2026-11-28)
 
 ### Features
