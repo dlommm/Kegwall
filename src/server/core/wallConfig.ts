@@ -140,6 +140,12 @@ export const wallConfigSchema = z.object({
   // measure from the last activity. null = that stage never engages. Replaces the
   // legacy `screensaver` key above as the read path (see parseWallConfig below) —
   // `screensaver` stays in the schema only so stored configs round-trip unchanged.
+  kioskCameraDeviceId: z.string().trim().min(1).max(256).optional(),
+  kioskGuestOrigin: z.url({ protocol: /^https$/ }).refine((value) => {
+    const url = new URL(value);
+    return url.origin === value && url.hostname !== 'localhost' && url.hostname !== '[::1]' &&
+      !url.hostname.endsWith('.localhost') && !url.hostname.startsWith('127.');
+  }).optional(),
   displayPower: z.object({
     screensaverAfterMinutes: z.number().int().min(1).nullable().default(null),
     offAfterMinutes: z.number().int().min(2).nullable().default(null),

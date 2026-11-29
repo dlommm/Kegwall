@@ -28,6 +28,10 @@ import {
 import { BannerLane } from '../components/BannerLane';
 import { GameStrip } from '../components/GameStrip';
 import { ScreenCare } from '../components/ScreenCare';
+import { getDisplayToken } from '../lib/displayToken';
+import type { KioskEnrollmentStatus } from '../../server/core/kioskEnrollment.js';
+import { KioskEnrollment } from '../components/KioskEnrollment';
+import { pendingKioskEnrollment, reportKioskCamera } from '../lib/kioskEnrollment';
 import { useAllInOneCamera } from '../lib/useAllInOneCamera';
 import { MenuQr } from '../wall/looks/lookKit';
 import { useDisplayPower } from '../lib/displayPower';
@@ -137,7 +141,7 @@ const PARTY_MODE_OVERRIDES: Record<string, string> = { '--accent': '#ff2fb0' };
  * the bound monitor's latest telemetry row — so it's derived from all of the wall's taps
  * below (not just the current page) and passed through.
  */
-export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean; guestOrigin?: string }) {
+export function WallPage({ allInOne = false, guestOrigin: guestOriginOverride }: { allInOne?: boolean; guestOrigin?: string }) {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
   const reducedMotion = usePrefersReducedMotion();
@@ -256,13 +260,66 @@ export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean
   const effectiveStage = stale || !connected ? 'active' : stage;
 
   const baseConfig = wall?.config ?? null;
-  const faceEnabled = useAllInOneCamera(
-    allInOne && wall !== null && !stale && connected,
+  const guestOrigin = baseConfig?.kioskGuestOrigin ?? guestOriginOverride;
+  const kioskReady = allInOne && wall !== null && !stale && connected;
+  const [kiosk, setKiosk] = useState<{ wall: string; available: boolean; session: KioskEnrollmentStatus | null }>();
+  const [testing, setTesting] = useState(false);
+  const testTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [enrolled, setEnrolled] = useState(false);
+  const session = kioskReady && kiosk?.wall === slug ? kiosk?.session : null;
+  const { faceEnabled, status: cameraStatus, model, faceStatus, getUserMedia } = useAllInOneCamera(
+    kioskReady,
     baseConfig?.displayPower?.cameraMotion ?? false,
     taps,
     wake,
     faceVersion,
+    session?.phase,
+    baseConfig?.kioskCameraDeviceId,
+    testing,
   );
+  const pendingPoll = useRef(false);
+  const lastCommit = useRef<string | undefined>(undefined);
+  usePolledFetch((cancelled) => {
+    if (!slug || pendingPoll.current) return;
+    pendingPoll.current = true;
+    void pendingKioskEnrollment(slug).then((result) => {
+      if (cancelled()) return;
+      if (result.ok) {
+        setKiosk({ ...result.data, wall: slug });
+        if (result.data.committedId && lastCommit.current !== result.data.committedId) {
+          lastCommit.current = result.data.committedId;
+          setEnrolled(true);
+        }
+      }
+      else if (result.status !== 0) setKiosk({ wall: slug, available: false, session: null });
+    }).finally(() => { pendingPoll.current = false; });
+  }, { enabled: kioskReady && faceEnabled && !!guestOrigin, intervalMs: 2500, restartKey: slug });
+  useEffect(() => {
+    if (!kioskReady) setTesting(false);
+    return () => clearTimeout(testTimer.current);
+  }, [kioskReady, slug]);
+  usePolledFetch((cancelled) => {
+    if (!slug) return;
+    void reportKioskCamera(slug, cameraStatus ? {
+      ...cameraStatus, faceModel: model, faceState: faceStatus.state, faceBackend: faceStatus.backend,
+    } : null).then((result) => {
+      if (cancelled() || !result.ok) return;
+      const { testRemainingMs } = result.data;
+      clearTimeout(testTimer.current);
+      setTesting(testRemainingMs > 0);
+      if (testRemainingMs > 0) testTimer.current = setTimeout(() => setTesting(false), testRemainingMs);
+    });
+  }, { enabled: kioskReady && (window.location.hostname === 'localhost' || !!getDisplayToken()),
+    intervalMs: 5000, restartKey: slug });
+  const finishEnrollment = useCallback((success: boolean) => {
+    setKiosk((current) => current ? { ...current, session: null } : current);
+    if (success) setEnrolled(true);
+  }, []);
+  useEffect(() => {
+    if (!enrolled) return;
+    const timer = setTimeout(() => setEnrolled(false), 6_000);
+    return () => clearTimeout(timer);
+  }, [enrolled]);
   // Per-display overrides (7c) merge over the wall's own config: look, theme
   // id (keeping the wall's token overrides), and takeover style.
   const config = useMemo(() => {
@@ -387,7 +444,9 @@ export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean
 
   const title = config.header.title ?? wall.name;
   const menuUrl = `${guestOrigin ?? window.location.origin}/menu`;
-  const enrollmentUrl = allInOne && faceEnabled && guestOrigin ? `${guestOrigin}/enroll` : null;
+  const enrollmentUrl = allInOne && faceEnabled && guestOrigin
+    ? `${guestOrigin}/enroll${(kiosk?.available && kiosk.wall === slug) ? `?wall=${encodeURIComponent(slug ?? '')}` : ''}`
+    : null;
   // Party mode layers a fixed accent override on top of the wall's OWN configured theme
   // (id + its own overrides untouched) -- see PARTY_MODE_OVERRIDES' doc comment above.
   const theme = partyMode
@@ -461,6 +520,9 @@ export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean
               <MenuQr url={enrollmentUrl} size={100} label="Scan to enroll for face sign-in" />
             </div>
           )}
+          {!guestOrigin && allInOne && faceEnabled && (
+            <p className="wall-kiosk-enrollment wall-kiosk-enrollment--unavailable">Face registration needs an HTTPS guest address</p>
+          )}
           <PlaylistBar views={rotationViews} activeIndex={rotationIndex} />
           {/* Additive live game strip (redesign 5c) — renders itself only when a game runs. */}
           <GameStrip />
@@ -476,6 +538,10 @@ export function WallPage({ allInOne = false, guestOrigin }: { allInOne?: boolean
         </ScreenCare>
         </Stage>
       </div>
+      {session && slug && <KioskEnrollment wall={slug} session={session} acquire={getUserMedia}
+        cameraReady={cameraStatus?.state === 'streaming'} cameraError={cameraStatus?.error}
+        onFinished={finishEnrollment} key={session.id} />}
+      {enrolled && <div className="wall-page__reconnecting" role="status">Face templates saved</div>}
       {stale && (
         <div className="wall-page__reconnecting" data-testid="wall-reconnecting-pill">
           <span className="wall-page__reconnecting-dot" />

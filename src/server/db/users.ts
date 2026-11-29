@@ -49,6 +49,17 @@ export function createDrinker(db: Database.Database, input: {
   return getUser(db, Number(res.lastInsertRowid))!;
 }
 
+/** Attach a password to a newly committed, drinker-only profile exactly once. */
+export async function claimDrinkerLogin(
+  db: Database.Database, drinkerId: number, username: string, password: string, stillAuthorized: () => boolean,
+): Promise<boolean> {
+  const hash = await bcrypt.hash(password, BCRYPT_COST);
+  if (!stillAuthorized()) return false;
+  return db.prepare(`UPDATE OR IGNORE users SET username = ?, password_hash = ?
+    WHERE id = ? AND is_drinker = 1 AND role IS NULL AND username IS NULL`)
+    .run(username, hash, drinkerId).changes === 1;
+}
+
 export function getUser(db: Database.Database, id: number): User | null {
   const r = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   return r ? rowToUser(r) : null;

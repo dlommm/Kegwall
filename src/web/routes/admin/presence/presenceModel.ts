@@ -33,14 +33,18 @@ export interface DpFields {
   screensaverAfterMinutes: number | null;
   offAfterMinutes: number | null;
   cameraMotion: boolean;
+  kioskGuestOrigin: string | null;
+  kioskCameraDeviceId: string | null;
 }
 
 export function dpFieldsFromWall(wall: Wall): DpFields {
-  const { displayPower } = safeParseWallConfig(wall.config);
+  const { displayPower, kioskGuestOrigin, kioskCameraDeviceId } = safeParseWallConfig(wall.config);
   return {
     screensaverAfterMinutes: displayPower.screensaverAfterMinutes,
     offAfterMinutes: displayPower.offAfterMinutes,
     cameraMotion: displayPower.cameraMotion,
+    kioskGuestOrigin: kioskGuestOrigin ?? null,
+    kioskCameraDeviceId: kioskCameraDeviceId ?? null,
   };
 }
 

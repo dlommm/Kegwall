@@ -1,0 +1,9 @@
+[Unit]
+Description=Kegwall backlight control socket
+PartOf=kegwall-wall.service
+
+[Socket]
+ListenStream=/run/kegwall-backlight.sock
+SocketMode=0600
+SocketUser=kegwall-display
+RemoveOnStop=yes

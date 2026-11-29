@@ -11,6 +11,7 @@ import { registerDisplayAuth } from './routes/displayAuth.js';
 import { ensureSetupClaimToken } from './core/setupToken.js';
 import { crudRoutes } from './routes/crud.js';
 import { wsRoutes } from './routes/ws.js';
+import { kioskEnrollmentRoutes } from './routes/kioskEnrollment.js';
 import { presenceRoutes } from './routes/presence.js';
 import { publicRoutes } from './routes/public.js';
 import { sourcesRoutes } from './routes/sources.js';
@@ -287,6 +288,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   await presenceRoutes(app, { pingIntervalMs: opts.presencePingIntervalMs }); // direct
                            // call — see encapsulation note above; registered alongside
                            // wsRoutes since both relay app.ctx.presence's power stages
+  await kioskEnrollmentRoutes(app);
   await publicRoutes(app);  // direct call — see encapsulation note above
   await sourcesRoutes(app); // direct call — see encapsulation note above
   // kegtronRoutes' Pro import handler downloads a decoded labelUrl through the same

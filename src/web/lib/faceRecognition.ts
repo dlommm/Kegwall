@@ -38,8 +38,6 @@ export function bestMatch(
   return best;
 }
 
-const VIDEO_WIDTH = 320;
-const VIDEO_HEIGHT = 240;
 
 // Human caches graphs at module scope. Serialize model changes and inference so a
 // graph cannot switch between capturing a probe and labeling it for the server.
@@ -71,28 +69,34 @@ function withModel<T>(model: FaceModel, run: (human: Human) => T | Promise<T>): 
       if (model === 'mobilefacenet') {
         Object.assign(face, { mobilefacenet: { enabled: true, modelPath: 'mobilefacenet.json', skipFrames: 0 } });
       }
-      const human = new Human({
-        modelBasePath: '/models/',
-        filter: { enabled: false },
-        face,
-        body: { enabled: false },
-        hand: { enabled: false },
-        object: { enabled: false },
-        gesture: { enabled: false },
-        warmup: 'none',
-      });
-      try {
-        const webgl = await human.tf.setBackend('webgl').catch(() => false);
-        await human.load({ backend: webgl ? 'webgl' : 'cpu' });
-        const descriptor = human.models.models[model === 'mobilefacenet' ? 'mobilefacenet' : 'faceres'];
-        if (!descriptor?.inputs.length || !human.models.models.blazeface?.inputs.length) {
-          throw new Error('Face model could not be loaded');
+      const descriptorName = model === 'mobilefacenet' ? 'mobilefacenet' : 'faceres';
+      const load = async (backend: 'webgl' | 'cpu') => {
+        const human = new Human({
+          backend,
+          modelBasePath: '/models/',
+          filter: { enabled: false },
+          face,
+          body: { enabled: false },
+          hand: { enabled: false },
+          object: { enabled: false },
+          gesture: { enabled: false },
+          warmup: 'none',
+        });
+        try {
+          if (!await human.tf.setBackend(backend)) throw new Error(`Face backend unavailable: ${backend}`);
+          await human.load({ backend });
+          const descriptor = human.models.models[descriptorName];
+          if (!descriptor?.inputs.length || !human.models.models.blazeface?.inputs.length) {
+            throw new Error('Face model could not be loaded');
+          }
+          return human;
+        } catch (error) {
+          for (const graph of Object.values(human.models.models)) graph?.dispose();
+          human.reset();
+          throw error;
         }
-        active = { model, human };
-      } catch (error) {
-        human.reset();
-        throw error;
-      }
+      };
+      active = { model, human: await load('webgl').catch(() => load('cpu')) };
     }
     return run(active.human);
   });
@@ -100,21 +104,37 @@ function withModel<T>(model: FaceModel, run: (human: Human) => T | Promise<T>): 
   return operation;
 }
 
-export function loadHuman(model: FaceModel = DEFAULT_FACE_MODEL): Promise<unknown> {
-  return withModel(model, () => ({
-    detect: (video: HTMLVideoElement) => withModel(model, (human) => human.detect(video)),
+export function loadHuman(model: FaceModel = DEFAULT_FACE_MODEL) {
+  return withModel(model, (human) => ({
+    backend: human.tf.getBackend(),
+    detect: (video: HTMLVideoElement | HTMLCanvasElement) => withModel(model, (human) => human.detect(video)),
   }));
 }
 
 /** Runs one detect pass on `video` and returns an embedding only for a single face. `human` is untyped (`unknown`) because callers only
  * ever obtain it from `loadHuman`/`loadHumanFn` — this is the one place that trusts its
  * shape. */
+const previewCanvases = new WeakMap<HTMLVideoElement, HTMLCanvasElement>();
+
 export async function computeEmbedding(
   human: unknown, video: HTMLVideoElement,
 ): Promise<number[] | null> {
-  const res = await (human as any).detect(video);
+  let input: HTMLVideoElement | HTMLCanvasElement = video;
+  if (video.videoWidth > 640) {
+    const canvas = previewCanvases.get(video) ?? document.createElement('canvas');
+    previewCanvases.set(video, canvas);
+    const height = Math.max(1, Math.round(video.videoHeight * 640 / video.videoWidth));
+    if (canvas.width !== 640) canvas.width = 640;
+    if (canvas.height !== height) canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      input = canvas;
+    }
+  }
+  const res = await (human as any).detect(input);
   const emb = res?.face?.length === 1 ? res.face[0].embedding : null;
-  return Array.isArray(emb) && emb.length ? Array.from(emb) : null;
+  return Array.isArray(emb) && emb.length && emb.every(Number.isFinite) ? Array.from(emb) : null;
 }
 
 type FacePipelineAction = {
@@ -155,7 +175,7 @@ export type FacePipelineOptions = FacePipelineAction & {
 
 /**
  * Browser face sign-in pipeline (Plan B, motion-gated by callers the same way
- * `cameraMotion.ts`'s detector is): grabs a 320x240 camera feed, runs `@vladmandic/human`
+ * `cameraMotion.ts`'s detector is): opens the camera at its available capture size, runs `@vladmandic/human`
  * detect+embed on it every `intervalMs`, and matches each embedding against
  * `getEnrolled()` via `bestMatch`. The first match above `threshold` fires `onCandidate`
  * exactly once and then self-stops — same disposer path a caller-initiated stop would
@@ -211,7 +231,7 @@ export async function startFacePipeline(
 
   let capture: Promise<MediaStream>;
   try {
-    capture = getUserMedia({ video: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT }, audio: false });
+    capture = getUserMedia({ video: true, audio: false });
   } catch (error) {
     capture = Promise.reject(error);
   }
@@ -221,7 +241,7 @@ export async function startFacePipeline(
     if (abandoned || signal?.aborted) s.getTracks().forEach((track) => track.stop());
     return s;
   });
-  const loadHumanPromise = loadHumanFn().then((h) => {
+  const loadHumanPromise = Promise.resolve().then(loadHumanFn).then((h) => {
     if (signal?.aborted) stopLiveStream();
     return h;
   });

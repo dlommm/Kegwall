@@ -1,0 +1,33 @@
+[Unit]
+Description=Kegwall native display (Cog / WPE WebKit on Cage)
+After=systemd-user-sessions.service network-online.target getty@tty1.service kegwall.service
+Wants=network-online.target kegwall.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty1
+
+[Service]
+User=kegwall-kiosk
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+UtmpIdentifier=tty1
+UtmpMode=user
+EnvironmentFile=/etc/kegwall/native-wall.env
+UnsetEnvironment=WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS
+Restart=always
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=10
+# Both Cog and Cage get the initial stop signal. Cog can exit its WebKit loop
+# without waiting for Cage to relay the signal.
+KillMode=control-group
+ExecStartPre=/bin/sh -c 'until curl --noproxy "*" --connect-timeout 2 --max-time 4 -fso /dev/null "$KEGWALL_ORIGIN/api/health"; do sleep 2; done'
+ExecStart=/usr/local/lib/kegwall/native-wall-launch.sh
+
+[Install]
+WantedBy=multi-user.target

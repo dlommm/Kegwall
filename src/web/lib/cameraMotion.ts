@@ -37,7 +37,7 @@ export function diffFraction(prev: Uint8ClampedArray, curr: Uint8ClampedArray): 
 
 /**
  * Browser camera motion detector (Task 11, "presence & display power" spec Part B):
- * grabs a low-res (160x120) camera feed, samples it into an offscreen canvas every
+ * samples the camera feed into a 160x120 offscreen canvas every
  * `intervalMs`, and diffs each frame's luma bytes against the previous one via
  * `diffFraction`. No ML, no frame storage beyond the last one — plain frame
  * differencing, the same "keep it boring" spirit as the pointer-tap presence wake
@@ -67,7 +67,7 @@ export async function startCameraMotion(
   let stream: MediaStream;
   try {
     stream = await getUserMedia({
-      video: { width: FRAME_WIDTH, height: FRAME_HEIGHT },
+      video: true,
       audio: false,
     });
   } catch {
@@ -91,14 +91,17 @@ export async function startCameraMotion(
   // Autoplay a muted, playsInline stream never needs user gesture approval; failures
   // here (e.g. a track that ends immediately) just mean frames stay blank/unchanged,
   // which is harmless — no motion gets reported, same as a quiet room.
-  void video.play().catch(() => {});
+  void video.play()?.catch(() => {});
 
   let previousFrame: Uint8ClampedArray | null = null;
   let stopped = false;
+  let lastFrameTime = -1;
 
   const captureFrame = () => {
     if (stopped || (!runWhenHidden && document.visibilityState === 'hidden')
-      || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+      || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+      || video.currentTime === lastFrameTime) return;
+    lastFrameTime = video.currentTime;
     ctx.drawImage(video, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
     const currentFrame = ctx.getImageData(0, 0, FRAME_WIDTH, FRAME_HEIGHT).data;
     if (previousFrame && diffFraction(previousFrame, currentFrame) > threshold) onMotion();

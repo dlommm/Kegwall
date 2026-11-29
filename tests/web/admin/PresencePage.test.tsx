@@ -7,10 +7,11 @@ import {
 } from '@testing-library/react';
 import { PresencePage, parseEqualsInput } from '../../../src/web/routes/admin/PresencePage';
 import {
-  listWalls, getPresenceSources, setPresenceState, updateWall, getWall,
+  listWalls, getPresenceSources, setPresenceState,
   createPresenceSource, updatePresenceSource, deletePresenceSource,
-  getSettings, patchSettings, type Wall,
+  getSettings, type Wall,
 } from '../../../src/web/lib/adminApi';
+import { generatePresenceToken, updateWallPresence } from '../../../src/web/lib/admin/presence';
 import { useTapStates } from '../../../src/web/lib/useTapStates';
 import { wallConfigSchema } from '../../../src/server/core/wallConfig';
 import type { MotionSource, Settings } from '../../../src/server/db/settings';
@@ -33,13 +34,18 @@ vi.mock('../../../src/web/lib/adminApi', () => ({
   listWalls: vi.fn(),
   getPresenceSources: vi.fn(),
   setPresenceState: vi.fn(),
-  updateWall: vi.fn(),
-  getWall: vi.fn(),
   createPresenceSource: vi.fn(),
   updatePresenceSource: vi.fn(),
   deletePresenceSource: vi.fn(),
   getSettings: vi.fn(),
-  patchSettings: vi.fn(),
+}));
+
+vi.mock('../../../src/web/lib/admin/presence', () => ({
+  generatePresenceToken: vi.fn(),
+  getKioskCameraDiagnostics: vi.fn(async () => ({ ok: true, data: [] })),
+  testKioskCamera: vi.fn(),
+  revokePresenceToken: vi.fn(),
+  updateWallPresence: vi.fn(),
 }));
 
 function makeWall(overrides: Partial<Wall> = {}): Wall {
@@ -122,23 +128,13 @@ beforeEach(() => {
     ok: true, data: { sources: [], camera: [], agents: [] },
   });
   (setPresenceState as Mock).mockResolvedValue({ ok: true, data: { ok: true } });
-  (updateWall as Mock).mockResolvedValue({ ok: true, data: makeWall() });
-  // Stale-base fix: both whole-config write paths (saveDisplayPower / the camera-row
-  // toggle) re-fetch the wall right before PATCHing -- default to "unchanged since
-  // mount" so the pre-existing tests behave as before.
-  (getWall as Mock).mockResolvedValue({ ok: true, data: makeWall() });
+  (updateWallPresence as Mock).mockResolvedValue({ ok: true, data: makeWall() });
   (createPresenceSource as Mock).mockResolvedValue({ ok: true, data: SRC });
   (updatePresenceSource as Mock).mockResolvedValue({ ok: true, data: SRC });
   (deletePresenceSource as Mock).mockResolvedValue({ ok: true, data: null });
   (getSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings() });
-  // Final-review C1 test contract: `GET`/`PATCH /api/settings` NEVER return a raw secret
-  // — `presenceWebhookToken` ∈ SECRET_KEYS (db/settings.ts), so the real API always masks
-  // it ('••••' + last4, `SettingsStore.masked()`) in both responses. The default mock
-  // below is unused by most tests (only `patchSettings` calls read it), but it has to be
-  // shaped like the real response so a test that DOESN'T override it still exercises the
-  // masked contract rather than a plaintext value the real server would never send.
-  (patchSettings as Mock).mockResolvedValue({
-    ok: true, data: baseSettings({ presenceWebhookToken: '••••eshy' }),
+  (generatePresenceToken as Mock).mockResolvedValue({
+    ok: true, data: { token: 'fresh-token', masked: '••••oken' },
   });
 });
 
@@ -161,13 +157,9 @@ describe('PresencePage', () => {
     fireEvent.change(await screen.findByTestId('dp-saver-main'), { target: { value: '' } });
     fireEvent.change(screen.getByTestId('dp-off-main'), { target: { value: '120' } });
     fireEvent.click(screen.getByTestId('dp-save-main'));
-    await waitFor(() => expect(updateWall).toHaveBeenCalledWith(1, expect.objectContaining({
-      config: expect.objectContaining({
-        displayPower: expect.objectContaining({
-          screensaverAfterMinutes: null, offAfterMinutes: 120,
-        }),
-      }),
-    })));
+    await waitFor(() => expect(updateWallPresence).toHaveBeenCalledWith(1, {
+      screensaverAfterMinutes: null, offAfterMinutes: 120,
+    }));
   });
 
   it('defaults an unseen zone to "active" before any display_power frame arrives', async () => {
@@ -226,20 +218,18 @@ describe('PresencePage', () => {
     renderPresencePage();
     fireEvent.click(await screen.findByTestId('dp-camera-main'));
     fireEvent.click(screen.getByTestId('dp-save-main'));
-    await waitFor(() => expect(updateWall).toHaveBeenCalledWith(1, expect.objectContaining({
-      config: expect.objectContaining({
-        displayPower: { screensaverAfterMinutes: 30, offAfterMinutes: null, cameraMotion: true },
-      }),
-    })));
+    await waitFor(() => expect(updateWallPresence).toHaveBeenCalledWith(1, { cameraMotion: true }));
   });
 
-  it('surfaces the off > saver validation error instead of saving', async () => {
+  it('surfaces the server validation error and leaves the draft available to fix', async () => {
+    (updateWallPresence as Mock).mockResolvedValue({ ok: false, status: 400,
+      message: 'offAfterMinutes must be after screensaverAfterMinutes' });
     renderPresencePage();
     fireEvent.change(await screen.findByTestId('dp-saver-main'), { target: { value: '30' } });
     fireEvent.change(screen.getByTestId('dp-off-main'), { target: { value: '10' } });
     fireEvent.click(screen.getByTestId('dp-save-main'));
     await waitFor(() => expect(screen.getByTestId('dp-errors-main')).toHaveTextContent(/offAfterMinutes/i));
-    expect(updateWall).not.toHaveBeenCalled();
+    expect(screen.getByTestId('dp-off-main')).toHaveValue(10);
   });
 
   it('shows a quiet empty state in both panels when there are no walls yet', async () => {
@@ -249,77 +239,28 @@ describe('PresencePage', () => {
     expect(screen.getByTestId('display-power-empty')).toBeInTheDocument();
   });
 
-  // Stale-base fix: the page's `walls` state is fetched once at mount, but
-  // saveDisplayPower and the camera-row toggle rebuild + PATCH the ENTIRE WallConfig --
-  // they must re-base on the server's CURRENT config (getWall) right before writing, or
-  // an admin who left this page open silently reverts every edit a colleague made in
-  // WallEditor since mount.
-  describe('whole-config writes re-base on a fresh fetch (stale-base fix)', () => {
-    /** The wall as a colleague changed it AFTER this page mounted: a different look and
-     * ticker than the mount-time makeWall() snapshot (same displayPower timing, so the
-     * dp assertions stay readable). */
-    function changedWall(): Wall {
-      return makeWall({
-        config: wallConfigSchema.parse({
-          look: 'ledger',
-          ticker: 'Trivia night Thursdays',
-          displayPower: { screensaverAfterMinutes: 30, offAfterMinutes: null, cameraMotion: false },
-        }),
-      });
-    }
-
-    it("saveDisplayPower PATCHes on top of the server's current config, preserving unrelated fields changed since mount", async () => {
-      (getWall as Mock).mockResolvedValue({ ok: true, data: changedWall() });
-      renderPresencePage();
-      fireEvent.click(await screen.findByTestId('dp-camera-main'));
-      fireEvent.click(screen.getByTestId('dp-save-main'));
-      await waitFor(() => expect(updateWall).toHaveBeenCalledTimes(1));
-      expect(getWall).toHaveBeenCalledWith(1);
-      const [, input] = (updateWall as Mock).mock.calls[0]! as [number, { config: any }];
-      // The colleague's newer unrelated fields survive the write...
-      expect(input.config.look).toBe('ledger');
-      expect(input.config.ticker).toBe('Trivia night Thursdays');
-      // ...while this panel's own fields are applied on top.
-      expect(input.config.displayPower).toEqual({
-        screensaverAfterMinutes: 30, offAfterMinutes: null, cameraMotion: true,
-      });
+  it('synchronizes the camera checkbox after turning off the source and preserves a timer draft', async () => {
+    const enabled = makeWall({ config: wallConfigSchema.parse({ displayPower: { cameraMotion: true } }) });
+    (listWalls as Mock).mockResolvedValue({ ok: true, data: [enabled] });
+    (getPresenceSources as Mock).mockResolvedValueOnce({
+      ok: true, data: { sources: [], camera: [{ wallSlug: 'main', enabled: true, lastTriggeredAt: null }], agents: [] },
     });
+    renderPresencePage();
+    fireEvent.change(await screen.findByTestId('dp-saver-main'), { target: { value: '45' } });
+    expect(screen.getByTestId('dp-camera-main')).toBeChecked();
+    fireEvent.click(await screen.findByTestId('source-camera-toggle-main'));
+    await waitFor(() => expect(screen.getByTestId('dp-camera-main')).not.toBeChecked());
+    expect(screen.getByTestId('dp-saver-main')).toHaveValue(45);
+    expect(updateWallPresence).toHaveBeenCalledWith(1, { cameraMotion: false });
+  });
 
-    it('the camera-row toggle also re-bases on the fresh config, changing only cameraMotion', async () => {
-      (getPresenceSources as Mock).mockResolvedValue({
-        ok: true,
-        data: { sources: [], camera: [{ wallSlug: 'main', enabled: true, lastTriggeredAt: null }], agents: [] },
-      });
-      (getWall as Mock).mockResolvedValue({
-        ok: true,
-        data: makeWall({
-          config: wallConfigSchema.parse({
-            look: 'ledger',
-            ticker: 'Trivia night Thursdays',
-            displayPower: { screensaverAfterMinutes: 30, offAfterMinutes: null, cameraMotion: true },
-          }),
-        }),
-      });
-      renderPresencePage();
-      fireEvent.click(await screen.findByTestId('source-camera-toggle-main'));
-      await waitFor(() => expect(updateWall).toHaveBeenCalledTimes(1));
-      const [, input] = (updateWall as Mock).mock.calls[0]! as [number, { config: any }];
-      expect(input.config.look).toBe('ledger');
-      expect(input.config.ticker).toBe('Trivia night Thursdays');
-      expect(input.config.displayPower).toEqual({
-        screensaverAfterMinutes: 30, offAfterMinutes: null, cameraMotion: false,
-      });
-    });
-
-    it('a failed pre-write fetch surfaces the error and never PATCHes a stale rebuild', async () => {
-      (getWall as Mock).mockResolvedValue({ ok: false, status: 500, message: 'wall fetch died' });
-      renderPresencePage();
-      fireEvent.click(await screen.findByTestId('dp-save-main'));
-      await waitFor(() => expect(screen.getByTestId('dp-errors-main')).toHaveTextContent('wall fetch died'));
-      // PATCHing the mount-time rebuild anyway would be exactly the stale overwrite
-      // this fix removes -- fail the save instead.
-      expect(updateWall).not.toHaveBeenCalled();
-    });
+  it('keeps a rejected draft visible so the operator can retry', async () => {
+    (updateWallPresence as Mock).mockResolvedValue({ ok: false, status: 500, message: 'wall save failed' });
+    renderPresencePage();
+    fireEvent.change(await screen.findByTestId('dp-saver-main'), { target: { value: '42' } });
+    fireEvent.click(screen.getByTestId('dp-save-main'));
+    await waitFor(() => expect(screen.getByTestId('dp-errors-main')).toHaveTextContent('wall save failed'));
+    expect(screen.getByTestId('dp-saver-main')).toHaveValue(42);
   });
 
   // -------------------------------------------------------------------------------------
@@ -379,21 +320,17 @@ describe('PresencePage', () => {
       }
     });
 
-    it('renders a "never" last-triggered camera row labeled "Tablet camera — <wall>" with a working toggle', async () => {
+    it('renders a "never" last-triggered camera row labeled "Local camera — <wall>" with a working toggle', async () => {
       (getPresenceSources as Mock).mockResolvedValue({
         ok: true,
         data: { sources: [], camera: [{ wallSlug: 'main', enabled: true, lastTriggeredAt: null }], agents: [] },
       });
       renderPresencePage();
       const row = await screen.findByTestId('source-row-camera:main');
-      expect(row).toHaveTextContent('Tablet camera — Main');
+      expect(row).toHaveTextContent('Local camera — Main');
       expect(screen.getByTestId('source-last-camera:main')).toHaveTextContent(/never/i);
       fireEvent.click(screen.getByTestId('source-camera-toggle-main'));
-      await waitFor(() => expect(updateWall).toHaveBeenCalledWith(1, expect.objectContaining({
-        config: expect.objectContaining({
-          displayPower: expect.objectContaining({ cameraMotion: false }),
-        }),
-      })));
+      await waitFor(() => expect(updateWallPresence).toHaveBeenCalledWith(1, { cameraMotion: false }));
     });
 
     it('editing an existing source pre-fills the modal and PATCHes via updatePresenceSource', async () => {
@@ -527,12 +464,7 @@ describe('PresencePage', () => {
       expect(snippet).not.toHaveTextContent('••••');
     });
 
-    // Final-review C1 test contract: after a REAL Generate (this tab's own
-    // `crypto.randomUUID()`, kept in `freshToken` state), the row's URL/snippet use the
-    // raw value, and the placeholder hint disappears.
     it('after Generate, a webhook-type source row\'s URL and HA snippet use the raw generated token', async () => {
-      const uuidSpy = vi.spyOn(crypto, 'randomUUID')
-        .mockReturnValue('22222222-2222-4222-8222-222222222222' as ReturnType<typeof crypto.randomUUID>);
       (getPresenceSources as Mock).mockResolvedValue({
         ok: true,
         data: {
@@ -543,20 +475,21 @@ describe('PresencePage', () => {
           camera: [], agents: [],
         },
       });
-      (patchSettings as Mock).mockResolvedValue({ ok: true, data: baseSettings({ presenceWebhookToken: '••••2222' }) });
+      (generatePresenceToken as Mock).mockResolvedValue({
+        ok: true, data: { token: '22222222-2222-4222-8222-222222222222', masked: '••••2222' },
+      });
       renderPresencePage();
       await screen.findByTestId('source-webhook-url-wh-1');
       expect(screen.getByTestId('source-webhook-url-hint-wh-1')).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('webhook-token-generate'));
-      await waitFor(() => expect(patchSettings).toHaveBeenCalled());
+      await waitFor(() => expect(generatePresenceToken).toHaveBeenCalled());
 
       const expectedUrl = `${window.location.origin}/api/presence/motion?`
         + 'token=22222222-2222-4222-8222-222222222222&source=wh-1';
       await waitFor(() => expect(screen.getByTestId('source-webhook-url-wh-1')).toHaveTextContent(expectedUrl));
       expect(screen.getByTestId('ha-snippet-wh-1')).toHaveTextContent(expectedUrl);
       expect(screen.queryByTestId('source-webhook-url-hint-wh-1')).not.toBeInTheDocument();
-      uuidSpy.mockRestore();
     });
 
     // Final-review M7: a webhook-type row's URL used to render a bare `token=` (empty)
@@ -671,20 +604,16 @@ describe('PresencePage', () => {
       expect(screen.getByTestId('webhook-url-hint')).toHaveTextContent(/regenerate the token/i);
     });
 
-    it('Generate PATCHes a fresh crypto.randomUUID() token; the masked field shows the server\'s masked response, and the URL/snippet use the raw value', async () => {
-      const uuidSpy = vi.spyOn(crypto, 'randomUUID')
-        .mockReturnValue('33333333-3333-4333-8333-333333333333' as ReturnType<typeof crypto.randomUUID>);
-      (patchSettings as Mock).mockResolvedValue({
-        ok: true, data: baseSettings({ presenceWebhookToken: '••••3333' }),
+    it('Generate uses the server token; the masked field shows the server\'s masked response, and the URL/snippet use the raw value', async () => {
+      (generatePresenceToken as Mock).mockResolvedValue({
+        ok: true, data: { token: '33333333-3333-4333-8333-333333333333', masked: '••••3333' },
       });
       renderPresencePage();
       await screen.findByTestId('webhook-token-masked');
       expect(screen.getByTestId('webhook-token-masked')).toHaveTextContent('Not set');
       fireEvent.click(screen.getByTestId('webhook-token-generate'));
-      await waitFor(() => expect(patchSettings).toHaveBeenCalledTimes(1));
-      expect(patchSettings).toHaveBeenCalledWith({
-        presenceWebhookToken: '33333333-3333-4333-8333-333333333333',
-      });
+      await waitFor(() => expect(generatePresenceToken).toHaveBeenCalledTimes(1));
+      expect(generatePresenceToken).toHaveBeenCalledWith(false);
       // The "Webhook token" field shows the server's own masked response, not the raw
       // client-generated value (that field is a MASKED display, never a real secret).
       await waitFor(() => expect(screen.getByTestId('webhook-token-masked')).toHaveTextContent('••••3333'));
@@ -694,7 +623,6 @@ describe('PresencePage', () => {
         + 'token=33333333-3333-4333-8333-333333333333';
       expect(screen.getByTestId('webhook-base-url')).toHaveTextContent(expectedUrl);
       expect(screen.queryByTestId('webhook-url-hint')).not.toBeInTheDocument();
-      uuidSpy.mockRestore();
     });
 
     // Review fix F2: the panel-level fallback `ha-snippet` is only for the "no webhook

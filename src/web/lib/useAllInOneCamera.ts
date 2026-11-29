@@ -4,6 +4,7 @@ import type { TapState } from '../../server/core/state.js';
 import { getFaces, matchLivePour, type FaceDirectory } from './api';
 import { startCameraMotion } from './cameraMotion';
 import { loadHuman, startFacePipeline } from './faceRecognition';
+import { KioskCamera, type CameraStatus } from './kioskCamera';
 import { usePolledFetch } from './usePolledFetch';
 
 export function useAllInOneCamera(
@@ -12,11 +13,41 @@ export function useAllInOneCamera(
   taps: TapState[],
   wake: (source?: 'touch' | 'camera') => void,
   faceVersion: number,
+  enrollment?: 'awaiting' | 'capturing',
+  preferredDevice?: string,
+  testing = false,
 ) {
+  const [faceStatus, setFaceStatus] = useState<{
+    state: 'disabled' | 'loading' | 'ready' | 'error'; backend?: string
+  }>({ state: 'disabled' });
   const [faces, setFaces] = useState<FaceDirectory>({ enabled: false });
   const faceEnabled = faces.enabled;
   const model = faces.model ?? DEFAULT_FACE_MODEL;
-  const camera = useRef<Promise<MediaStream> | null>(null);
+  const camera = useRef<KioskCamera | null>(null);
+  const [status, setStatus] = useState<CameraStatus | null>(null);
+  const pouring = taps.filter((tap) => tap.pouring);
+  const activePour = pouring.length === 1 ? pouring[0] : undefined;
+  const tapId = activePour?.tapId;
+  const livePourId = activePour?.livePourId;
+  const needsCamera = enabled && (testing || cameraMotion || (faceEnabled && !!livePourId) || enrollment === 'capturing');
+  useEffect(() => {
+    if (!needsCamera) {
+      setStatus(null);
+      return;
+    }
+    const current = new KioskCamera(setStatus, preferredDevice);
+    camera.current = current;
+    current.start();
+    return () => {
+      camera.current = null;
+      current.close();
+    };
+  }, [needsCamera, preferredDevice]);
+
+  const getUserMedia = useCallback(() => {
+    return camera.current?.clone() ?? Promise.reject(new Error('Camera is not enabled'));
+  }, []);
+  const streaming = status?.state === 'streaming';
   const lastWake = useRef(0);
   usePolledFetch((cancelled) => {
     void getFaces().then((result) => {
@@ -25,18 +56,12 @@ export function useAllInOneCamera(
   }, { enabled, intervalMs: 30_000, restartKey: faceVersion });
 
   useEffect(() => {
-    if (!enabled || !cameraMotion) return undefined;
+    if (!enabled || (!cameraMotion && !testing) || !streaming) return undefined;
     let disposed = false;
     let stop: (() => void) | null = null;
     void startCameraMotion({
       runWhenHidden: true,
-      getUserMedia: () => {
-        const capture = navigator.mediaDevices.getUserMedia({
-          video: { width: 320, height: 240 }, audio: false,
-        });
-        camera.current = capture;
-        return capture;
-      },
+      getUserMedia,
       onMotion: () => {
         if (disposed || Date.now() - lastWake.current < 5000) return;
         lastWake.current = Date.now();
@@ -48,31 +73,27 @@ export function useAllInOneCamera(
     });
     return () => {
       disposed = true;
-      camera.current = null;
       stop?.();
     };
-  }, [enabled, cameraMotion, wake]);
+  }, [enabled, cameraMotion, testing, wake, streaming, getUserMedia]);
 
   // Load the local model before the first pour, since brief pours can finish in seconds.
   useEffect(() => {
-    if (enabled && faceEnabled) void loadHuman(model).catch(() => {});
+    let current = true;
+    if (!enabled || !faceEnabled) setFaceStatus({ state: 'disabled' });
+    else {
+      setFaceStatus({ state: 'loading' });
+      void loadHuman(model).then((human) => {
+        if (current) setFaceStatus({ state: 'ready', backend: human.backend });
+      }, () => {
+        if (current) setFaceStatus({ state: 'error' });
+      });
+    }
+    return () => { current = false; };
   }, [enabled, faceEnabled, model]);
 
-  const getUserMedia = useCallback(async (constraints: MediaStreamConstraints) => {
-    const source = camera.current;
-    const stream = await source?.catch(() => null);
-    if (source === camera.current && stream?.getVideoTracks().some((track) => track.readyState === 'live')) {
-      return stream.clone();
-    }
-    return navigator.mediaDevices.getUserMedia(constraints);
-  }, []);
-
-  const pouring = taps.filter((tap) => tap.pouring);
-  const activePour = pouring.length === 1 ? pouring[0] : undefined;
-  const tapId = activePour?.tapId;
-  const livePourId = activePour?.livePourId;
   useEffect(() => {
-    if (!enabled || !faceEnabled || tapId === undefined || !livePourId) return undefined;
+    if (!enabled || !faceEnabled || enrollment || !streaming || tapId === undefined || !livePourId) return undefined;
     const controller = new AbortController();
     let stop: (() => void) | null = null;
     void startFacePipeline({
@@ -94,7 +115,7 @@ export function useAllInOneCamera(
       controller.abort();
       stop?.();
     };
-  }, [enabled, faceEnabled, getUserMedia, tapId, livePourId, model]);
+  }, [enabled, faceEnabled, enrollment, streaming, getUserMedia, tapId, livePourId, model]);
 
-  return faceEnabled;
+  return { faceEnabled, model, faceStatus, status, getUserMedia };
 }

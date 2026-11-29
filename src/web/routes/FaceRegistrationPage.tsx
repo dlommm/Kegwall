@@ -1,18 +1,28 @@
 import { DEFAULT_FACE_MODEL } from '../../server/core/faceModels.js';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { getFaces, registerFace, type FaceDirectory } from '../lib/api';
 import { startFacePipeline } from '../lib/faceRecognition';
 import { rememberPourer } from '../lib/pourerIdentity';
 import { ThemeProvider } from '../themes/ThemeProvider';
 import './face-registration.css';
+import MonitorRegistration from './MonitorRegistration';
 
 export default function FaceRegistrationPage() {
+  const [params] = useSearchParams();
+  const wall = params.get('wall');
+  return wall && /^[a-zA-Z0-9_-]{1,100}$/.test(wall)
+    ? <MonitorRegistration wall={wall} key={wall} />
+    : <PhoneCameraRegistration />;
+}
+
+function PhoneCameraRegistration() {
   const [availability, setAvailability] = useState<'loading' | 'disabled' | 'ready' | 'error'>('loading');
   const [faces, setFaces] = useState<FaceDirectory>({ enabled: false });
   const model = faces.model ?? DEFAULT_FACE_MODEL;
   const [step, setStep] = useState<'name' | 'camera' | 'saving' | 'done'>('name');
   const [name, setName] = useState('');
+  const [consent, setConsent] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [error, setError] = useState('');
   const preview = useRef<HTMLVideoElement>(null);
@@ -80,7 +90,7 @@ export default function FaceRegistrationPage() {
         {availability === 'ready' && cameraAvailable && step === 'name' && (
           <form onSubmit={(event) => {
             event.preventDefault();
-            if (!name.trim()) return;
+            if (!name.trim() || !consent) return;
             setError('');
             setCameraReady(false);
             setStep('camera');
@@ -91,8 +101,12 @@ export default function FaceRegistrationPage() {
               <input name="pourer-name" value={name} onChange={(event) => setName(event.target.value)}
                 autoComplete="nickname" enterKeyHint="go" maxLength={40} required />
             </label>
+            <label className="face-registration__consent">
+              <input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+              I consent to capturing and storing my face template.
+            </label>
             {error && <p role="alert">{error}</p>}
-            <button type="submit" disabled={!name.trim()}>Use my camera</button>
+            <button type="submit" disabled={!name.trim() || !consent}>Use my camera</button>
           </form>
         )}
         {step === 'camera' && (

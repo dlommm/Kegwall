@@ -53,7 +53,7 @@ interface FaceEnrollOptions {
  * Deliberately tablet-local (this hook module) rather than living in
  * faceRecognition.ts -- capturing enrollment shots is UI choreography specific to this
  * one panel (a live preview, a capture count, a retry affordance), not reusable
- * matching logic -- but it shares `startFacePipeline`'s 320x240 camera constraints and
+ * matching logic -- but it shares `startFacePipeline`'s unconstrained video request and
  * self-contained "resolve a disposer" shape, so the two behave identically from a
  * camera-lifecycle standpoint.
  *
@@ -110,15 +110,16 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
   // Same "stop the instant abort fires, even mid-await" shape as startFacePipeline --
   // see that function's identical comment for the race this closes.
   let liveStream: MediaStream | undefined;
+  let startupFailed = false;
   const stopLiveStream = () => liveStream?.getTracks().forEach((track) => track.stop());
   signal?.addEventListener('abort', stopLiveStream, { once: true });
 
   const getUserMediaPromise = getUserMedia({
-    video: { width: 320, height: 240 },
+    video: true,
     audio: false,
   }).then((s) => {
     liveStream = s;
-    if (signal?.aborted) s.getTracks().forEach((track) => track.stop());
+    if (startupFailed || signal?.aborted) s.getTracks().forEach((track) => track.stop());
     return s;
   });
   const loadHumanPromise = loadHuman(model).then((h) => {
@@ -131,6 +132,7 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
   try {
     [stream, human] = await Promise.all([getUserMediaPromise, loadHumanPromise]);
   } catch {
+    startupFailed = true;
     signal?.removeEventListener('abort', stopLiveStream);
     getUserMediaPromise.catch(() => {});
     loadHumanPromise.catch(() => {});
@@ -159,6 +161,7 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
     clearInterval(intervalId);
     clearTimeout(deadlineTimer);
     stream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
   };
 
   /** Fix round 2: the wall-clock deadline's own terminal evaluation, independent of
@@ -200,7 +203,7 @@ async function startFaceEnrollment(opts: FaceEnrollOptions): Promise<(() => void
       } finally {
         inFlight = false;
       }
-    });
+    }).catch(() => { inFlight = false; });
   };
 
   const intervalId = setInterval(tick, FACE_ENROLL_INTERVAL_MS);

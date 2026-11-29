@@ -288,3 +288,41 @@ describe('presence sources admin routes', () => {
     expect(app.ctx.presence.stateOf('main')).toBe('off');
   });
 });
+
+describe('native kiosk presence configuration', () => {
+  it('generates, masks, replaces and revokes the external token using an admin session', async () => {
+    const route = { method: 'POST' as const, url: '/api/presence/token', payload: {} };
+    expect((await app.inject(route)).statusCode).toBe(401);
+    const first = await injectAsAdmin(route);
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(first.json().token).toMatch(/^[a-f0-9]{64}$/);
+    expect((await injectAsAdmin({ url: '/api/settings' })).json().presenceWebhookToken).toEqual(first.json().masked);
+    expect((await injectAsAdmin(route)).statusCode).toBe(409);
+    const replacement = await injectAsAdmin({ ...route, payload: { replace: true } });
+    expect(replacement.json().token).not.toBe(first.json().token);
+    expect((await app.inject({ method: 'POST', url: '/api/presence/motion',
+      headers: { authorization: `Bearer ${first.json().token}` } })).statusCode).toBe(401);
+    expect((await injectAsAdmin({ method: 'DELETE', url: route.url })).statusCode).toBe(204);
+    expect((await injectAsAdmin({ url: '/api/settings' })).json().presenceWebhookToken).toBeNull();
+  });
+
+  it('merges only the requested presence fields and preserves legacy timers and wall edits', async () => {
+    const wall = app.ctx.db.prepare("SELECT id FROM walls WHERE slug = 'main'").get() as { id: number };
+    const url = `/api/walls/${wall.id}`;
+    expect((await injectAsAdmin({ method: 'PATCH', url, payload: {
+      config: { screensaver: { enabled: true, startAfterMinutes: 12 }, footerText: 'hello', columns: 4 },
+    } })).statusCode).toBe(200);
+    // Simulate a legacy on-disk row written before parsed displayPower was persisted.
+    app.ctx.db.prepare('UPDATE walls SET config = ? WHERE id = ?').run(
+      JSON.stringify({ screensaver: { enabled: true, startAfterMinutes: 12 }, columns: 4 }), wall.id);
+    const patched = await injectAsAdmin({ method: 'PATCH', url: `${url}/presence`, payload: { cameraMotion: true } });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().config).toMatchObject({
+      columns: 4, displayPower: { screensaverAfterMinutes: 12, cameraMotion: true },
+    });
+    expect((await injectAsAdmin({ method: 'PATCH', url: `${url}/presence`,
+      payload: { offAfterMinutes: 3 } })).statusCode).toBe(400);
+    expect((await injectAsAdmin({ url })).json().config.displayPower.offAfterMinutes).toBeNull();
+  });
+});

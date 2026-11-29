@@ -555,14 +555,40 @@ export async function crudRoutes(app: FastifyInstance, dataDir = './data') {
     const existing = db.prepare('SELECT * FROM walls WHERE id = ?').get(id) as any;
     if (!existing) throw new NotFoundError('wall');
     const body = wallSchema.partial().parse(req.body);
-    const config = body.config !== undefined
-      ? wallConfigSchema.parse(body.config)
-      : parseWallConfig(JSON.parse(existing.config));
+    const current = parseWallConfig(JSON.parse(existing.config));
+    const config = body.config !== undefined ? wallConfigSchema.parse(body.config) : current;
+    // Presence manages these independently of the Wall Editor's full-config writes.
+    config.kioskGuestOrigin ??= current.kioskGuestOrigin;
+    config.kioskCameraDeviceId ??= current.kioskCameraDeviceId;
     db.prepare('UPDATE walls SET slug = ?, name = ?, config = ? WHERE id = ?')
       .run(body.slug ?? existing.slug, body.name ?? existing.name,
         JSON.stringify(config), id);
     app.ctx.bus.emit('state_changed', { scope: 'walls', ts: new Date().toISOString() });
     return { id, slug: body.slug ?? existing.slug, name: body.name ?? existing.name, config };
+  });
+  app.patch('/api/walls/:id/presence', admin, async (req) => {
+    const id = parseId(req.params);
+    const existing = db.prepare('SELECT slug, name, config FROM walls WHERE id = ?').get(id) as
+      { slug: string; name: string; config: string } | undefined;
+    if (!existing) throw new NotFoundError('wall');
+    const patch = z.object({
+      screensaverAfterMinutes: z.number().int().min(1).nullable().optional(),
+      offAfterMinutes: z.number().int().min(2).nullable().optional(),
+      cameraMotion: z.boolean().optional(),
+      kioskGuestOrigin: z.string().nullable().optional(),
+      kioskCameraDeviceId: z.string().nullable().optional(),
+    }).strict().parse(req.body);
+    const current = parseWallConfig(JSON.parse(existing.config));
+    const { kioskGuestOrigin, kioskCameraDeviceId, ...power } = patch;
+    const config = wallConfigSchema.parse({
+      ...current,
+      displayPower: { ...current.displayPower, ...power },
+      ...(kioskGuestOrigin !== undefined ? { kioskGuestOrigin: kioskGuestOrigin ?? undefined } : {}),
+      ...(kioskCameraDeviceId !== undefined ? { kioskCameraDeviceId: kioskCameraDeviceId ?? undefined } : {}),
+    });
+    db.prepare('UPDATE walls SET config = ? WHERE id = ?').run(JSON.stringify(config), id);
+    app.ctx.bus.emit('state_changed', { scope: 'walls', ts: new Date().toISOString() });
+    return { id, slug: existing.slug, name: existing.name, config };
   });
   app.delete('/api/walls/:id', editor, async (req, reply) => {
     const id = parseId(req.params);

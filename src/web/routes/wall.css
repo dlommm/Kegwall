@@ -341,3 +341,84 @@
   background: var(--color-ground, var(--bg));
   color: var(--color-ink-1, var(--text));
 }
+
+.wall-enrollment {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  overflow: auto;
+  color: var(--text);
+  background: var(--bg);
+  cursor: auto;
+}
+
+.wall-enrollment section,
+.wall-enrollment form,
+.wall-enrollment label {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.wall-enrollment section {
+  width: min(100%, 32rem);
+  padding: 1rem;
+}
+
+.wall-enrollment h1 { font-size: clamp(1.5rem, 4vw, 2.4rem); }
+.wall-enrollment input,
+.wall-enrollment button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid currentColor;
+  cursor: auto;
+}
+
+.wall-enrollment button[type='submit'] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.wall-enrollment video {
+  width: 100%;
+  max-height: 46vh;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: #000;
+  transform: scaleX(-1);
+}
+
+.wall-enrollment__keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.wall-kiosk-enrollment--unavailable {
+  max-width: calc(260 * var(--u, 1px));
+  font-size: calc(18 * var(--u, 1px));
+  color: var(--text-dim);
+  text-align: end;
+}
+
+.wall-enrollment section {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: clamp(1rem, 4vw, 2rem);
+}
+
+.wall-enrollment input {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--bg);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+}
+
+.wall-enrollment button { touch-action: manipulation; border-radius: var(--radius-md); }
+.wall-enrollment :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wall-enrollment progress { width: 100%; accent-color: var(--accent); }

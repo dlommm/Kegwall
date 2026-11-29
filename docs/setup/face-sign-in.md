@@ -127,3 +127,29 @@ retry, distinct from an honest "no face found."
   armed screen ("Remove my face data"), or an admin can delete it for them from the
   Users page ("Delete face data" next to their sample count). Either way it's
   immediate and removes every stored sample.
+
+## Register from a phone using the monitor camera
+
+For a native all-in-one display, set the wall's reachable HTTPS guest address
+under **Displays & Presence → Sleep timers → Kiosk settings**. Enable face sign-in
+in Settings. Scan the monitor QR, enter a name or sign in to an existing pourer
+account, and consent. Enter the six digits shown on the phone at the monitor.
+Keep one person in the frame and follow the prompts until three samples are saved.
+
+The monitor processes its preview locally. The phone gets status updates and can
+cancel. A successful enrollment stores three numeric templates for the active
+model in one transaction. A failed or expired session stores no partial samples.
+The kiosk keeps the display awake for the bounded request and returns it to the
+normal idle schedule afterward.
+
+New pourers can claim a drinker-only username and password after enrollment.
+Existing users sign in with their normal login before linking. Phone account
+sign-in uses the password flow independently of face templates. A signed-in
+pourer can remove their samples for every model from the registration page, or
+the operator can remove them in admin. Operator-managed backups may retain older
+copies under the installation's backup retention policy.
+
+Face matching is for pour attribution. The current models do not require a
+liveness check. A guest can always claim a pour manually. The registration page
+also offers the existing phone-camera enrollment as a separate, explicit
+choice.

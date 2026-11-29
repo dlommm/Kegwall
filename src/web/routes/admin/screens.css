@@ -762,10 +762,6 @@
   color: var(--text-dim);
 }
 
-.presence-v2__minutes {
-  width: 110px;
-}
-
 .presence-v2__check {
   width: 22px;
   height: 22px;
@@ -1074,4 +1070,86 @@
   margin: 0 auto;
   border-radius: 0 0 4px 4px;
   background: #050505;
+}
+
+/* Presence controls share an action row without squeezing the settings into a table cell. */
+.presence-v2__timer-list {
+  display: grid;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+}
+
+.presence-v2__timer-list:empty { display: none; }
+
+.presence-v2__timer {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1.2fr) repeat(2, minmax(8rem, 1fr)) minmax(11rem, 1.2fr) auto;
+  align-items: end;
+  gap: 10px 16px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.presence-v2__timer + .presence-v2__timer { border-top: 1px solid var(--border); }
+.presence-v2__timer-wall { align-self: center; overflow-wrap: anywhere; }
+.presence-v2__timer-wall h3 { font: 700 1rem/1.3 var(--font-body); }
+.presence-v2__timer-wall p { margin: 4px 0 0; }
+.presence-v2__field { display: grid; gap: 6px; min-width: 0; font-size: 0.875rem; }
+.presence-v2__field .adm-input { width: 100%; min-width: 0; }
+.presence-v2__camera-toggle { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: 0.875rem; cursor: pointer; }
+.presence-v2__camera-toggle input { flex: none; }
+.presence-v2__timer-save { grid-column: -2 / -1; grid-row: 1; display: flex; align-items: center; gap: 10px; }
+.presence-v2__kiosk-settings { grid-column: 1 / -1; min-width: 0; }
+.presence-v2__kiosk-settings summary { width: fit-content; min-height: 44px; line-height: 44px; cursor: pointer; color: var(--text-dim); }
+.presence-v2__kiosk-settings[open] { border-top: 1px solid var(--border); }
+.presence-v2__kiosk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding-bottom: 4px; }
+.presence-v2__kiosk-fields a { color: var(--text); justify-self: start; min-height: 44px; display: inline-flex; align-items: center; text-decoration: underline; }
+.presence-v2__timer .presence-v2__errors { grid-column: 1 / -1; margin: 0; }
+.presence-v2__zone-state { white-space: nowrap; }
+.presence-v2__zone-agent { overflow-wrap: anywhere; }
+.presence-v2__diagnostics code { overflow-wrap: anywhere; }
+.presence-v2__mobile-label { display: none; }
+
+@media (max-width: 900px) {
+  .presence-v2__timer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .presence-v2__timer-wall, .presence-v2__camera-toggle { grid-column: 1 / -1; }
+  .presence-v2__timer-save { grid-column: 1 / -1; grid-row: auto; justify-self: end; }
+}
+
+@media (max-width: 600px) {
+  .presence-v2__kiosk-fields { grid-template-columns: minmax(0, 1fr); }
+  .presence-v2__field .adm-input { font-size: 1rem; }
+
+  .presence-v2__zones,
+  .presence-v2__zones tbody,
+  .presence-v2__diagnostics,
+  .presence-v2__diagnostics tbody { display: block; }
+
+  .presence-v2__zones thead,
+  .presence-v2__diagnostics thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .presence-v2__zones tbody tr,
+  .presence-v2__diagnostics tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 12px 0;
+  }
+
+  .presence-v2__zones tr + tr, .presence-v2__diagnostics tr + tr { border-top: 1px solid var(--border); }
+  .presence-v2__zones td, .presence-v2__diagnostics td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .presence-v2__zones tr[data-stage='active'] td:first-child { box-shadow: none; }
+  .presence-v2__zone-state { align-self: center; }
+  .presence-v2__zone-state .presence-v2__stage { width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+  .presence-v2__zone-agent { align-self: center; }
+  .presence-v2__zones .presence-v2__zone-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .presence-v2__zones .presence-v2__zone-actions > * + * { margin: 0; }
+  .presence-v2__diagnostics tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .presence-v2__mobile-label { display: block; color: var(--text-dim); font-size: 0.875rem; }
 }

@@ -1,11 +1,24 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { authenticateNativeAgent, tokensMatch } from './nativeAgentAuth.js';
 import { requireRole } from './auth.js';
 import { motionSourceSchema, parseMotionSources } from '../db/settings.js';
 import { parseWallConfig } from '../core/wallConfig.js';
 import { NotFoundError } from '../core/errors.js';
 import { restartSourcesIfLive } from '../ingest/bootstrap.js';
+
+const displayStatus = z.object({
+  wall: z.string().regex(/^[a-zA-Z0-9_-]+$/).max(100),
+  route: z.enum(['wall', 'kiosk']),
+  desired: z.enum(['active', 'screensaver', 'off']),
+  provider: z.enum(['sysfs', 'software']),
+  device: z.string().max(100).optional(),
+  brightness: z.number().int().nonnegative().optional(),
+  maxBrightness: z.number().int().positive().optional(),
+  power: z.number().int().nonnegative().optional(),
+  error: z.string().max(160).optional(),
+});
 
 const DEFAULT_PING_INTERVAL_MS = 30_000;
 
@@ -24,15 +37,6 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
   // is the only piece that needs to be shared; the tiny `{ preHandler }` wrapper is
   // cheaper to duplicate than to plumb out of crud.ts.
   const admin = { preHandler: requireRole('admin') };
-
-  /** Constant-time token compare over SHA-256 digests (always equal-length, so
-   * `timingSafeEqual` never throws on a length mismatch and the comparison leaks no
-   * information about how many leading characters matched). */
-  const tokensMatch = (a: string, b: string): boolean => {
-    const ha = createHash('sha256').update(a).digest();
-    const hb = createHash('sha256').update(b).digest();
-    return timingSafeEqual(ha, hb);
-  };
 
   /** Prefer `Authorization: Bearer <token>`; fall back to the legacy `?token=` query
    * param (deprecated — it lands in access logs; kept one release for the display agent
@@ -54,6 +58,7 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
     return null;
   };
 
+  const nativeStatuses = new Map<string, z.infer<typeof displayStatus> & { seenAt: string }>();
   const pingIntervalMs = opts.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS;
 
   // Open SSE connections (task-5 review F2): a stream still open when the app closes
@@ -68,8 +73,27 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
     unsubscribe: () => void;
     ping: ReturnType<typeof setInterval>;
     raw: import('node:http').ServerResponse;
+    native: boolean;
   }
   const openStreams = new Set<OpenStream>();
+
+  app.post('/api/presence/token', admin, async (req, reply) => {
+    const { replace } = z.object({ replace: z.boolean().default(false) }).parse(req.body ?? {});
+    reply.header('cache-control', 'no-store');
+    if (app.ctx.settings.get('presenceWebhookToken') && !replace) {
+      return reply.code(409).send({ error: 'Confirm replacement of the existing webhook token' });
+    }
+    const token = randomBytes(32).toString('hex');
+    app.ctx.settings.set('presenceWebhookToken', token);
+    for (const entry of openStreams) if (!entry.native) entry.raw.destroy();
+    return { token, masked: app.ctx.settings.masked().presenceWebhookToken };
+  });
+
+  app.delete('/api/presence/token', admin, async (_req, reply) => {
+    app.ctx.settings.set('presenceWebhookToken', null);
+    for (const entry of openStreams) if (!entry.native) entry.raw.destroy();
+    return reply.code(204).send();
+  });
 
   app.post('/api/presence/motion', {
     config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
@@ -166,7 +190,9 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
     }
     const agents = [...agentCounts.entries()].map(([wall, connections]) => ({ wall, connections }));
 
-    return { sources, camera, agents };
+    const native = [...nativeStatuses.values()].filter((entry) =>
+      Date.now() - Date.parse(entry.seenAt) <= 80_000 && app.ctx.presence.stateOf(entry.wall) !== undefined);
+    return { sources, camera, agents, ...(native.length ? { native } : {}) };
   });
 
   app.post('/api/presence/sources', admin, async (req, reply) => {
@@ -220,13 +246,28 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
     return reply.code(204).send();
   });
 
+  app.post('/api/presence/native-status', {
+    bodyLimit: 2048,
+    config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+  }, async (req, reply) => {
+    const status = displayStatus.parse(req.body);
+    if (!authenticateNativeAgent(req, status.wall)) return reply.code(401).send({ error: 'Unauthorized native agent' });
+    if (app.ctx.presence.stateOf(status.wall) === undefined) return reply.code(404).send({ error: 'No such wall' });
+    nativeStatuses.clear();
+    nativeStatuses.set(status.wall, { ...status, seenAt: new Date().toISOString() });
+    return reply.code(204).send();
+  });
+
   app.get('/api/presence/stream', {
     config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
   }, (req, reply) => {
     const { wall } = z.object({ wall: z.string(), token: z.string().optional() })
       .parse(req.query);
-    const denied = requireToken(extractToken(req));
+    const native = authenticateNativeAgent(req, wall);
+    const token = extractToken(req);
+    const denied = native ? null : requireToken(token);
     if (denied) return reply.code(denied.code).send({ error: denied.error });
+    const authorized = () => native ? authenticateNativeAgent(req, wall) : !requireToken(token);
     const state = app.ctx.presence.stateOf(wall);
     if (state === undefined) return reply.code(404).send({ error: 'no such wall' });
 
@@ -237,13 +278,16 @@ export async function presenceRoutes(app: FastifyInstance, opts: PresenceRoutesO
       'cache-control': 'no-cache',
       connection: 'keep-alive',
     });
-    const send = (s: string) => reply.raw.write(`data: ${JSON.stringify({ state: s })}\n\n`);
+    const write = (line: string) => {
+      if (!authorized() || !reply.raw.write(line)) reply.raw.destroy();
+    };
+    const send = (s: string) => write(`data: ${JSON.stringify({ state: s })}\n\n`);
     send(state); // on-connect replay: a reconnecting agent never sticks in a stale stage
     const unsubscribe = app.ctx.bus.on('display_power_changed', (e) => {
       if (e.wallSlug === wall) send(e.state);
     });
-    const ping = setInterval(() => reply.raw.write(': ping\n\n'), pingIntervalMs);
-    const entry: OpenStream = { wall, unsubscribe, ping, raw: reply.raw };
+    const ping = setInterval(() => write(': ping\n\n'), pingIntervalMs);
+    const entry: OpenStream = { wall, unsubscribe, ping, raw: reply.raw, native };
     openStreams.add(entry);
     req.raw.on('close', () => {
       // `Set.delete` returns false if already removed — guards against the onClose hook

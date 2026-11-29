@@ -1,0 +1,24 @@
+[Unit]
+Description=Kegwall backlight helper
+PartOf=kegwall-wall.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/kegwall/backlight.py
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/kegwall/backlight.py restore
+EnvironmentFile=-/etc/kegwall/backlight.env
+StateDirectory=kegwall-backlight
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+TimeoutStopSec=8

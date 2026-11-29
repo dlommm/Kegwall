@@ -114,7 +114,7 @@ sequencing — no HDMI-CEC, no DPMS, just a sysfs knob.
 
 ```
 Environment=SCREEN_ON_CMD=echo 0 > /sys/class/backlight/rpi_backlight/bl_power
-Environment=SCREEN_OFF_CMD=echo 1 > /sys/class/backlight/rpi_backlight/bl_power
+Environment=SCREEN_OFF_CMD=echo 4 > /sys/class/backlight/rpi_backlight/bl_power
 ```
 
 Requires **root privileges** (the agent runs as `root` when started with `sudo

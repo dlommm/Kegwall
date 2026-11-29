@@ -1,5 +1,7 @@
+import { getKioskCameraDiagnostics, testKioskCamera, type KioskCameraDiagnostics } from '../../../lib/admin/presence';
+import { usePolledFetch } from '../../../lib/usePolledFetch';
 import { useState } from 'react';
-import type { Wall } from '../../../lib/adminApi';
+import type { PresenceSourcesResponse, Wall } from '../../../lib/adminApi';
 import type { PowerStage } from '../../../lib/displayPower';
 import { formatRelativeTime } from '../../../lib/useRelativeTime';
 import type { MotionSource } from '../../../../server/db/settings.js';
@@ -44,12 +46,13 @@ const STAGE_CLASS: Record<PowerStage, string> = {
 };
 
 export function ZonesPanel({
-  walls, wallsLoaded, zoneStates, agentsBySlug, error, onSetState,
+  walls, wallsLoaded, zoneStates, agentsBySlug, native, error, onSetState,
 }: {
   walls: Wall[];
   wallsLoaded: boolean;
   zoneStates: Record<string, PowerStage>;
   agentsBySlug: Record<string, number>;
+  native: NonNullable<PresenceSourcesResponse['native']>;
   error: string | null;
   onSetState: (wall: string | undefined, state: PowerStage) => void;
 }) {
@@ -64,7 +67,7 @@ export function ZonesPanel({
       {wallsLoaded && walls.length === 0 ? (
         <div data-testid="zones-empty"><EmptyState title="No walls set up yet." /></div>
       ) : (
-        <Table data-testid="zones-table">
+        <Table className="presence-v2__zones" data-testid="zones-table">
           <thead>
             <tr>
               <th scope="col">Wall</th>
@@ -76,18 +79,28 @@ export function ZonesPanel({
           <tbody>
             {walls.map((wall) => {
               const state = zoneStates[wall.slug] ?? 'active';
+              const attached = native.find(({ wall: slug }) => slug === wall.slug);
               return (
                 <tr key={wall.slug} data-testid={`zone-row-${wall.slug}`} data-stage={state}>
                   <td>
                     <b>{wall.name}</b>
                     <div className="adm-sub adm-num-cell">{`/wall/${wall.slug}`}</div>
                   </td>
-                  <td data-testid={`zone-state-${wall.slug}`}>
+                  <td className="presence-v2__zone-state" data-testid={`zone-state-${wall.slug}`}>
                     <span className={STAGE_CLASS[state]} aria-hidden="true" />
                     {POWER_STAGE_LABEL[state]}
                   </td>
-                  <td className="adm-sub" data-testid={`zone-agents-${wall.slug}`}>{agentsLabel(agentsBySlug[wall.slug] ?? 0)}</td>
-                  <td className="adm-actions">
+                  <td className="adm-sub presence-v2__zone-agent" data-testid={`zone-agents-${wall.slug}`}>
+                    {agentsLabel(agentsBySlug[wall.slug] ?? 0)}
+                    {attached && <div>
+                      {attached.provider === 'sysfs' ? attached.device ?? 'Sysfs backlight' : 'Software display power'}
+                      {attached.power !== undefined && ` · power ${attached.power}`}
+                      {attached.brightness !== undefined && ` · brightness ${attached.brightness}/${attached.maxBrightness}`}
+                      {attached.error && <div role="status">{attached.error}</div>}
+                      <div>{`Native launch target /${attached.route}/${wall.slug}`}</div>
+                    </div>}
+                  </td>
+                  <td className="adm-actions presence-v2__zone-actions">
                     <Button variant="quiet" data-testid={`zone-wake-${wall.slug}`} onClick={() => onSetState(wall.slug, 'active')}>Wake</Button>
                     <Button variant="quiet" data-testid={`zone-sleep-${wall.slug}`} onClick={() => onSetState(wall.slug, 'off')}>Sleep</Button>
                   </td>
@@ -102,22 +115,26 @@ export function ZonesPanel({
 }
 
 export function DisplayPowerPanel({
-  walls, wallsLoaded, fieldsFor, errors, onChange, onSave,
+  walls, wallsLoaded, fieldsFor, errors, savingWall, savedWall, isDirty, onChange, onSave,
 }: {
   walls: Wall[];
   wallsLoaded: boolean;
   fieldsFor: (wall: Wall) => DpFields;
   errors: Record<number, string[] | null>;
+  savingWall: number | null;
+  savedWall: number | null;
+  isDirty: (wall: Wall) => boolean;
   onChange: <K extends keyof DpFields>(wall: Wall, key: K, value: DpFields[K]) => void;
   onSave: (wall: Wall) => void;
 }) {
+  const saving = savingWall !== null;
   const minutes = (raw: string) => (raw === '' ? null : Number(raw));
   // Walls left on "never rest, never sleep" fold into one line once there are several of them,
   // so the walls with timers set are the ones you see (Kegwall 2.1 "s-presence").
   const [showAll, setShowAll] = useState(false);
   const isDefault = (w: Wall) => {
     const f = fieldsFor(w);
-    return f.screensaverAfterMinutes == null && f.offAfterMinutes == null && !f.cameraMotion && !errors[w.id];
+    return f.screensaverAfterMinutes == null && f.offAfterMinutes == null && !f.cameraMotion && !f.kioskGuestOrigin && !f.kioskCameraDeviceId && !errors[w.id];
   };
   const defaults = walls.filter(isDefault);
   const fold = !showAll && defaults.length >= FOLD_AT;
@@ -125,77 +142,80 @@ export function DisplayPowerPanel({
   return (
     <Section
       title="Sleep timers"
-      sub="Minutes from the last motion or pour. Leave a box empty to never do that. The Wall Editor has the same settings."
+      sub="Set idle delays in minutes. Leave a field empty to skip that power stage."
       testId="presence-panel-display-power"
     >
       {wallsLoaded && walls.length === 0 ? (
         <div data-testid="display-power-empty"><EmptyState title="No walls set up yet." /></div>
       ) : (
-        <Table data-testid="display-power-table">
-          <thead>
-            <tr>
-              <th scope="col">Wall</th>
-              <th scope="col">Screensaver after</th>
-              <th scope="col">Screen off after</th>
-              <th scope="col">Tablet camera wakes it</th>
-              <th scope="col" aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((wall) => {
-              const f = fieldsFor(wall);
-              const errs = errors[wall.id];
-              return (
-                <tr key={wall.slug} data-testid={`dp-row-${wall.slug}`}>
-                  <td>
-                    <b>{wall.name}</b>
-                    <div className="adm-sub adm-num-cell">{`/wall/${wall.slug}`}</div>
-                  </td>
-                  <td>
-                    <input
-                      className="adm-input presence-v2__minutes"
-                      type="number"
-                      min={1}
-                      aria-label={`Screensaver after, minutes, ${wall.name}`}
-                      data-testid={`dp-saver-${wall.slug}`}
-                      value={f.screensaverAfterMinutes ?? ''}
-                      onChange={(e) => onChange(wall, 'screensaverAfterMinutes', minutes(e.target.value))}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="adm-input presence-v2__minutes"
-                      type="number"
-                      min={2}
-                      aria-label={`Screen off after, minutes, ${wall.name}`}
-                      data-testid={`dp-off-${wall.slug}`}
-                      value={f.offAfterMinutes ?? ''}
-                      onChange={(e) => onChange(wall, 'offAfterMinutes', minutes(e.target.value))}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="presence-v2__check"
-                      type="checkbox"
-                      aria-label={`Tablet camera wakes ${wall.name}`}
-                      data-testid={`dp-camera-${wall.slug}`}
-                      checked={f.cameraMotion}
-                      onChange={(e) => onChange(wall, 'cameraMotion', e.target.checked)}
-                    />
-                  </td>
-                  <td className="adm-actions">
-                    <Button data-testid={`dp-save-${wall.slug}`} onClick={() => onSave(wall)}>Save</Button>
-                    {errs && (
-                      <ul className="adm-danger-text presence-v2__errors" role="alert" data-testid={`dp-errors-${wall.slug}`}>
-                        {errs.map((err) => <li key={err}>{err}</li>)}
-                      </ul>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
+        <div className="presence-v2__timer-list">
+          {shown.map((wall) => {
+            const fields = fieldsFor(wall);
+            const issues = errors[wall.id];
+            return (
+              <form className="presence-v2__timer" key={wall.id} data-testid={`dp-row-${wall.slug}`}
+                onSubmit={(event) => { event.preventDefault(); onSave(wall); }}>
+                <div className="presence-v2__timer-wall">
+                  <h3>{wall.name}</h3>
+                  <p className="adm-sub">{`/wall/${wall.slug}`}</p>
+                </div>
+                <label className="presence-v2__field">
+                  <span>Screensaver after</span>
+                  <input className="adm-input" type="number" inputMode="numeric" disabled={saving}
+                    aria-label={`Screensaver after, minutes, ${wall.name}`}
+                    data-testid={`dp-saver-${wall.slug}`} placeholder="Never"
+                    value={fields.screensaverAfterMinutes ?? ''}
+                    onChange={(e) => onChange(wall, 'screensaverAfterMinutes', minutes(e.target.value))} />
+                </label>
+                <label className="presence-v2__field">
+                  <span>Screen off after</span>
+                  <input className="adm-input" type="number" inputMode="numeric" disabled={saving}
+                    aria-label={`Screen off after, minutes, ${wall.name}`}
+                    data-testid={`dp-off-${wall.slug}`} placeholder="Never"
+                    value={fields.offAfterMinutes ?? ''}
+                    onChange={(e) => onChange(wall, 'offAfterMinutes', minutes(e.target.value))} />
+                </label>
+                <label className="presence-v2__camera-toggle">
+                  <input className="presence-v2__check" type="checkbox" disabled={saving}
+                    aria-label={`Local camera wakes ${wall.name}`} data-testid={`dp-camera-${wall.slug}`}
+                    checked={fields.cameraMotion} onChange={(e) => onChange(wall, 'cameraMotion', e.target.checked)} />
+                  <span>Wake on camera motion</span>
+                </label>
+                <details className="presence-v2__kiosk-settings">
+                  <summary>Kiosk settings</summary>
+                  <div className="presence-v2__kiosk-fields">
+                    <label className="presence-v2__field">
+                      <span>HTTPS guest address</span>
+                      <input className="adm-input" type="url" disabled={saving} placeholder="https://kegwall.example"
+                        value={fields.kioskGuestOrigin ?? ''}
+                        onChange={(e) => onChange(wall, 'kioskGuestOrigin', e.target.value || null)} />
+                    </label>
+                    <label className="presence-v2__field">
+                      <span>Preferred browser camera ID</span>
+                      <input className="adm-input" disabled={saving} placeholder="Automatic"
+                        value={fields.kioskCameraDeviceId ?? ''}
+                        onChange={(e) => onChange(wall, 'kioskCameraDeviceId', e.target.value || null)} />
+                    </label>
+                    {fields.kioskGuestOrigin?.startsWith('https://') && <a
+                      href={`${fields.kioskGuestOrigin}/enroll?wall=${encodeURIComponent(wall.slug)}`}
+                      target="_blank" rel="noreferrer">Open guest registration</a>}
+                  </div>
+                </details>
+                <div className="presence-v2__timer-save">
+                  {savedWall === wall.id && <span className="adm-sub" role="status">Saved</span>}
+                  <Button type="submit" data-testid={`dp-save-${wall.slug}`} disabled={saving || !isDirty(wall)}>
+                    {savingWall === wall.id ? 'Saving…' : 'Save'}
+                  </Button>
+                </div>
+                {issues && (
+                  <ul className="adm-danger-text presence-v2__errors" role="alert" data-testid={`dp-errors-${wall.slug}`}>
+                    {issues.map((issue) => <li key={issue}>{issue}</li>)}
+                  </ul>
+                )}
+              </form>
+            );
+          })}
+        </div>
       )}
       {fold && (
         <p className="presence-v2__folded" data-testid="dp-folded">
@@ -261,7 +281,7 @@ export function SourcesPanel({
                     aria-label={healthy ? 'Working' : 'Not responding'}
                   />
                   <div>
-                    <b>{row.kind === 'source' ? row.source.name : `Tablet camera — ${where}`}</b>
+                    <b>{row.kind === 'source' ? row.source.name : `Local camera — ${where}`}</b>
                     <div className="adm-sub">
                       {`${row.kind === 'source' ? SOURCE_TYPE_LABEL[row.source.type] : 'Camera'} · ${where}${enabled ? '' : ' · off'}${healthy ? '' : ' · not responding'}`}
                     </div>
@@ -312,7 +332,7 @@ export function SourcesPanel({
 }
 
 export function WebhookPanel({
-  token, hasFreshToken, hasWebhookSource, submitting, error, webhookUrl, onGenerate,
+  token, hasFreshToken, hasWebhookSource, submitting, error, webhookUrl, onGenerate, onRevoke,
 }: {
   token: string | null;
   hasFreshToken: boolean;
@@ -321,11 +341,12 @@ export function WebhookPanel({
   error: string | null;
   webhookUrl: (sourceId?: string) => string;
   onGenerate: () => void;
+  onRevoke: () => void;
 }) {
   return (
     <Section
       title="Webhook and agent"
-      sub="One token guards the motion webhook and the presence agent stream."
+      sub="This token authorizes external motion webhooks and external display agents."
       testId="presence-panel-webhook"
     >
       <div className="presence-v2__token" data-testid="webhook-token-field">
@@ -336,11 +357,14 @@ export function WebhookPanel({
         <Button data-testid="webhook-token-generate" disabled={submitting} onClick={onGenerate}>
           {submitting ? 'Generating…' : token ? 'Generate a new token' : 'Generate a token'}
         </Button>
+        {token && <Button variant="quiet" disabled={submitting} onClick={onRevoke}>Revoke token</Button>}
       </div>
       {error && <p className="adm-danger-text" role="alert" data-testid="webhook-token-error">{error}</p>}
       {token ? (
         <>
           <p className="presence-v2__url" data-testid="webhook-base-url"><code>{webhookUrl()}</code></p>
+          {hasFreshToken && <input className="adm-input" aria-label="Webhook URL to copy" readOnly
+            value={webhookUrl()} onFocus={(event) => event.currentTarget.select()} />}
           {/* A token existing only proves one was set, maybe in another tab: the URL is only
               paste-ready once THIS tab generated it and holds the real value. */}
           {!hasFreshToken && (
@@ -364,6 +388,57 @@ export function WebhookPanel({
       ) : (
         <p className="adm-sub">Generate a token to see the webhook URL and a Home Assistant snippet.</p>
       )}
+    </Section>
+  );
+}
+
+export function KioskDiagnosticsPanel({ walls }: { walls: Wall[] }) {
+  const [cameras, setCameras] = useState<KioskCameraDiagnostics[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  usePolledFetch((cancelled) => {
+    void getKioskCameraDiagnostics().then((result) => {
+      if (!cancelled() && result.ok) setCameras(result.data);
+    });
+  }, { intervalMs: 5000 });
+  if (!cameras.length) return null;
+  return (
+    <Section title="Connected kiosks" testId="presence-kiosk-diagnostics"
+      sub="A camera test opens the local camera briefly. Move in front of it to verify motion.">
+      {message && <p role="status">{message}</p>}
+      <Table className="presence-v2__diagnostics">
+        <thead><tr><th scope="col">Kiosk</th><th scope="col">Camera</th><th scope="col">Face model</th><th scope="col">Test</th></tr></thead>
+        <tbody>
+          {cameras.map(({ wall, provider, seenAt, status, testUntil, lastMotionAt }) => {
+            const testing = !!testUntil && testUntil > Date.now();
+            return (
+              <tr key={wall}>
+                <td>{walls.find((entry) => entry.slug === wall)?.name ?? wall}<div className="adm-sub">{`/kiosk/${wall}`}</div></td>
+                <td>
+                  <div>{status ? `${provider} · ${status.state}` : 'Idle'}</div>
+                  {status?.label && <div>{status.label}{status.width && ` · ${status.width} × ${status.height}`}
+                    {status.fps && ` at ${Math.round(status.fps)} fps`}</div>}
+                  {status?.lastFrameAt && <div className="adm-sub">
+                    {status.frameCount} frame checks passed · Last frame {formatRelativeTime(new Date(status.lastFrameAt).toISOString())}
+                  </div>}
+                  {status?.deviceId && <details><summary>Browser camera ID</summary><code>{status.deviceId}</code></details>}
+                  {status?.error && <div role="status">{status.error} · Attempt {status.attempts}</div>}
+                  <div className="adm-sub">Last motion {lastMotionAt ? formatRelativeTime(lastMotionAt) : 'never'}</div>
+                  <div className="adm-sub">Last report {formatRelativeTime(new Date(seenAt).toISOString())}</div>
+                </td>
+                <td><span className="presence-v2__mobile-label">Face model</span>{status?.faceState ? [status.faceModel, status.faceState, status.faceBackend].filter(Boolean).join(' · ') : 'Waiting for capture'}</td>
+                <td><Button disabled={testing} onClick={async () => {
+                  const result = await testKioskCamera(wall);
+                  if (result.ok) {
+                    setCameras((current) => current.map((camera) =>
+                      camera.wall === wall ? { ...camera, testUntil: result.data.testUntil } : camera));
+                    setMessage('Camera test requested.');
+                  } else setMessage(result.message);
+                }}>{testing ? 'Camera test running' : 'Test camera and motion'}</Button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
     </Section>
   );
 }

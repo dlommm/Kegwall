@@ -33,7 +33,7 @@ function sessionCookieOptions(req: FastifyRequest) {
 }
 
 export function hasAnyLoginUser(db: Database.Database): boolean {
-  const row = db.prepare('SELECT COUNT(*) c FROM users WHERE username IS NOT NULL').get() as any;
+  const row = db.prepare('SELECT COUNT(*) c FROM users WHERE username IS NOT NULL AND role IS NOT NULL').get() as any;
   return row.c > 0;
 }
 

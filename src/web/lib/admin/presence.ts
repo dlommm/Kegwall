@@ -10,6 +10,7 @@ import type { MotionSource } from '../../../server/db/settings.js';
 // zod) — safe to type-import here the same way core/wallConfig.ts's `WallConfig` is in
 // ./walls.ts.
 import type { MotionSourceStatus } from '../../../server/core/motionSources.js';
+import type { Wall } from './walls';
 import { request, type ApiResult } from '../adminHttp';
 
 // --- Task 4: Zones + Display power panels ------------------------------------
@@ -25,6 +26,10 @@ export interface PresenceSourcesResponse {
   sources: { source: MotionSource; status: MotionSourceStatus }[];
   camera: { wallSlug: string; enabled: boolean; lastTriggeredAt: string | null }[];
   agents: { wall: string; connections: number }[];
+  native?: {
+    wall: string; route: 'wall' | 'kiosk'; desired: string; provider: string; seenAt: string;
+    device?: string; brightness?: number; maxBrightness?: number; power?: number; error?: string;
+  }[];
 }
 
 export function getPresenceSources(): Promise<ApiResult<PresenceSourcesResponse>> {
@@ -73,4 +78,46 @@ export function updatePresenceSource(
  * no-op, not a 404 — see routes/presence.ts, same idiom as `deleteBeer`/`deleteTap`). */
 export function deletePresenceSource(id: string): Promise<ApiResult<null>> {
   return request(`/api/presence/sources/${id}`, { method: 'DELETE' });
+}
+
+export function generatePresenceToken(replace: boolean) {
+  return request<{ token: string; masked: string }>('/api/presence/token', {
+    method: 'POST',
+    body: JSON.stringify({ replace }),
+  });
+}
+
+export function updateWallPresence(id: number, fields: {
+  screensaverAfterMinutes?: number | null;
+  offAfterMinutes?: number | null;
+  cameraMotion?: boolean;
+  kioskGuestOrigin?: string | null;
+  kioskCameraDeviceId?: string | null;
+}) {
+  return request<Wall>(`/api/walls/${id}/presence`, {
+    method: 'PATCH', body: JSON.stringify(fields),
+  });
+}
+
+export function revokePresenceToken() {
+  return request<null>('/api/presence/token', { method: 'DELETE' });
+}
+
+export interface KioskCameraDiagnostics {
+  wall: string;
+  seenAt: number;
+  provider: 'browser';
+  lastMotionAt: string | null;
+  testUntil?: number;
+  status: (import('../kioskCamera').CameraStatus & {
+    faceModel?: string; faceState?: string; faceBackend?: string;
+  }) | null;
+}
+
+export function getKioskCameraDiagnostics() {
+  return request<KioskCameraDiagnostics[]>('/api/face-enrollment/diagnostics');
+}
+
+export function testKioskCamera(wall: string) {
+  return request<{ testUntil: number }>(`/api/face-enrollment/diagnostics/${encodeURIComponent(wall)}/test`, { method: 'POST' });
 }

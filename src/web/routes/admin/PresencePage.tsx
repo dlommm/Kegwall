@@ -1,15 +1,13 @@
+import { generatePresenceToken, revokePresenceToken, updateWallPresence } from '../../lib/admin/presence';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createPresenceSource, deletePresenceSource, getPresenceSources, getSettings, getWall,
-  listWalls, patchSettings, setPresenceState, updatePresenceSource, updateWall,
+  createPresenceSource, deletePresenceSource, getPresenceSources, getSettings,
+  listWalls, setPresenceState, updatePresenceSource,
   type PresenceSourcesResponse, type Wall,
 } from '../../lib/adminApi';
 import { isDisplayPowerMessage, type PowerStage } from '../../lib/displayPower';
 import { useTapStates } from '../../lib/useTapStates';
 import { usePolledFetch } from '../../lib/usePolledFetch';
-import {
-  configToFormState, parseWallConfigForm, safeParseWallConfig, type WallConfigFormState,
-} from '../../lib/wallEditorConfig';
 import { capitalize, countWord, listJoin } from '../../lib/tonightAttention';
 import type { MotionSource } from '../../../server/db/settings.js';
 import {
@@ -18,7 +16,7 @@ import {
   type DpFields, type SourceFormState, type SourceRow,
 } from './presence/presenceModel';
 import {
-  DisplayPowerPanel, SourcesPanel, WebhookPanel, ZonesPanel,
+  DisplayPowerPanel, KioskDiagnosticsPanel, SourcesPanel, WebhookPanel, ZonesPanel,
 } from './presence/PresencePanels';
 import { SourceForm } from './presence/SourceForm';
 import { PageTemplate } from './PageTemplate';
@@ -82,7 +80,7 @@ export function PresencePage() {
   const [zoneStates, setZoneStates] = useState<Record<string, PowerStage>>({});
   const [agentsBySlug, setAgentsBySlug] = useState<Record<string, number>>({});
   const [zoneError, setZoneError] = useState<string | null>(null);
-  const [dpForm, setDpForm] = useState<Record<number, DpFields>>({});
+  const [dpForm, setDpForm] = useState<Record<number, Partial<DpFields>>>({});
   const [dpErrors, setDpErrors] = useState<Record<number, string[] | null>>({});
 
   // --- Task 5: motion sources -----------------------------------------------------------
@@ -106,13 +104,13 @@ export function PresencePage() {
   // `webhookToken` is whatever `GET`/`PATCH /api/settings` last returned — ALWAYS the
   // masked '••••'+last4 display form (`presenceWebhookToken` ∈ SECRET_KEYS, db/settings.ts's
   // `SettingsStore.masked()`), used only for the "Webhook token" field's own display.
-  // `freshToken` (final-review C1) is the SEPARATE, real raw value this tab put in hand
-  // itself via `crypto.randomUUID()` the moment `handleGenerateToken` PATCHes it — the
-  // server never echoes a real secret back, so this is the ONLY way this page can ever
-  // know a real, copy-paste-able token; it's `null` on every fresh page load (including
-  // right after a real token was generated in a DIFFERENT tab/session) until this tab's
-  // own Generate button is clicked.
+  const [nativeStatuses, setNativeStatuses] = useState<NonNullable<PresenceSourcesResponse['native']>>([]);
+  const [savingWall, setSavingWall] = useState<number | null>(null);
+  const [savedWall, setSavedWall] = useState<number | null>(null);
+  const dpWrite = useRef(false);
+
   const [webhookToken, setWebhookToken] = useState<string | null>(null);
+  // The server returns the raw token only when it creates it.
   const [freshToken, setFreshToken] = useState<string | null>(null);
   const [tokenSubmitting, setTokenSubmitting] = useState(false);
   const [tokenError, setTokenError] = useState<string | null>(null);
@@ -150,6 +148,7 @@ export function PresencePage() {
       // already returns everything this page needs.
       setSources(result.data.sources);
       setCameraRows(result.data.camera);
+      setNativeStatuses(result.data.native ?? []);
     });
   }, { intervalMs: POLL_INTERVAL_MS });
 
@@ -184,6 +183,7 @@ export function PresencePage() {
       setAgentsBySlug(next);
       setSources(result.data.sources);
       setCameraRows(result.data.camera);
+      setNativeStatuses(result.data.native ?? []);
     });
   }
 
@@ -220,50 +220,31 @@ export function PresencePage() {
   }
 
   function updateDpField<K extends keyof DpFields>(wall: Wall, key: K, value: DpFields[K]) {
-    setDpForm((prev) => {
-      const base = prev[wall.id] ?? dpFieldsFromWall(wall);
-      return { ...prev, [wall.id]: { ...base, [key]: value } };
-    });
+    if (savedWall === wall.id) setSavedWall(null);
+    setDpForm((prev) => ({ ...prev, [wall.id]: { ...prev[wall.id], [key]: value } }));
   }
 
   async function saveDisplayPower(wall: Wall) {
-    const fields = dpForm[wall.id] ?? dpFieldsFromWall(wall);
-    // Stale-base fix: `wall` comes from the `walls` state fetched once at mount, but
-    // this write rebuilds and PATCHes the ENTIRE WallConfig -- an admin who left this
-    // page open for an hour would otherwise resurrect the mount-time value of every
-    // OTHER config field (look, theme, pages, ticker, ...) a colleague changed in
-    // WallEditor since, wholesale. Re-fetch the wall's CURRENT config immediately
-    // before building the PATCH and layer ONLY the three displayPower fields this
-    // panel owns on top of it.
-    const fresh = await getWall(wall.id);
-    if (!fresh.ok) {
-      setDpErrors((prev) => ({ ...prev, [wall.id]: [fresh.message] }));
-      return;
+    const fields = dpForm[wall.id];
+    if (!fields || dpWrite.current) return;
+    dpWrite.current = true;
+    setSavingWall(wall.id);
+    try {
+      const result = await updateWallPresence(wall.id, {
+        ...fields,
+        ...(fields.kioskGuestOrigin !== undefined ? { kioskGuestOrigin: fields.kioskGuestOrigin?.trim() || null } : {}),
+        ...(fields.kioskCameraDeviceId !== undefined ? { kioskCameraDeviceId: fields.kioskCameraDeviceId?.trim() || null } : {}),
+      });
+      setDpErrors((prev) => ({ ...prev, [wall.id]: result.ok ? null : [result.message] }));
+      if (!result.ok) return;
+      setWalls((prev) => prev.map((w) => w.id === result.data.id ? result.data : w));
+      setDpForm((prev) => ({ ...prev, [wall.id]: {} }));
+      setSavedWall(wall.id);
+      refreshSources();
+    } finally {
+      dpWrite.current = false;
+      setSavingWall(null);
     }
-    const baseForm = configToFormState(safeParseWallConfig(fresh.data.config));
-    const form: WallConfigFormState = {
-      ...baseForm,
-      displayPowerScreensaverAfterMinutes: fields.screensaverAfterMinutes,
-      displayPowerOffAfterMinutes: fields.offAfterMinutes,
-      displayPowerCameraMotion: fields.cameraMotion,
-    };
-    // Every tapId already on the wall's own pages is by definition valid (it wouldn't be
-    // there otherwise) -- passing them straight through as the "still valid" set means
-    // `parseWallConfigForm`'s pruning step is a no-op here, without this panel needing to
-    // fetch the full tap list just to reconstruct it (this panel never edits pages).
-    const validTapIds = form.pages.flatMap((page) => page.tapIds);
-    const parsed = parseWallConfigForm(form, validTapIds);
-    if (!parsed.ok) {
-      setDpErrors((prev) => ({ ...prev, [wall.id]: parsed.errors }));
-      return;
-    }
-    setDpErrors((prev) => ({ ...prev, [wall.id]: null }));
-    const result = await updateWall(wall.id, { config: parsed.config });
-    if (!result.ok) {
-      setDpErrors((prev) => ({ ...prev, [wall.id]: [result.message] }));
-      return;
-    }
-    setWalls((prev) => prev.map((w) => (w.id === result.data.id ? result.data : w)));
   }
 
   // --- Task 5: motion-sources add/edit/delete --------------------------------------------
@@ -331,65 +312,66 @@ export function PresencePage() {
     refreshSources();
   }
 
-  /** The Sources panel's camera-row toggle — writes straight through to that wall's
-   * `displayPower.cameraMotion` (the SAME field/write path the Display power panel's
-   * `dp-camera-<slug>` checkbox edits via `saveDisplayPower`, just applied immediately
-   * instead of staged behind that panel's own Save button — see this component's doc
-   * comment for why both doors are intentional). A camera row only ever appears here
-   * while its wall's `cameraMotion` is on (see routes/presence.ts's derivation), so this
-   * toggle only ever needs to turn it OFF. */
   async function toggleCameraMotion(wallSlug: string, enabled: boolean) {
     const wall = walls.find((w) => w.slug === wallSlug);
-    if (!wall) return;
+    if (!wall || dpWrite.current) return;
+    dpWrite.current = true;
+    setSavingWall(wall.id);
     setSourcesActionError(null);
-    // Stale-base fix -- same re-fetch-before-write as saveDisplayPower above: this
-    // toggle also rebuilds and PATCHes the ENTIRE config, so it must base on the
-    // server's current config, not the mount-time `walls` snapshot, or it silently
-    // reverts concurrent WallEditor edits. Only `cameraMotion` (the one field this
-    // toggle owns) is layered on top of the fresh config.
-    const fresh = await getWall(wall.id);
-    if (!fresh.ok) {
-      setSourcesActionError(fresh.message);
-      return;
+    try {
+      const result = await updateWallPresence(wall.id, { cameraMotion: enabled });
+      if (!result.ok) {
+        setSourcesActionError(result.message);
+        return;
+      }
+      setWalls((prev) => prev.map((w) => w.id === result.data.id ? result.data : w));
+      setDpForm((prev) => {
+        const draft = { ...prev[wall.id] };
+        delete draft.cameraMotion;
+        return { ...prev, [wall.id]: draft };
+      });
+      refreshSources();
+    } finally {
+      dpWrite.current = false;
+      setSavingWall(null);
     }
-    const nextConfig = configToFormState(safeParseWallConfig(fresh.data.config));
-    nextConfig.displayPowerCameraMotion = enabled;
-    const validTapIds = nextConfig.pages.flatMap((page) => page.tapIds);
-    const parsed = parseWallConfigForm(nextConfig, validTapIds);
-    if (!parsed.ok) {
-      setSourcesActionError(parsed.errors.join(', '));
-      return;
-    }
-    const result = await updateWall(wall.id, { config: parsed.config });
-    if (!result.ok) {
-      setSourcesActionError(result.message);
-      return;
-    }
-    setWalls((prev) => prev.map((w) => (w.id === result.data.id ? result.data : w)));
-    refreshSources();
   }
 
   // --- Task 5: webhook & agent panel -------------------------------------------------------
 
-  /** Final-review C1: generates the token CLIENT-SIDE first (`crypto.randomUUID()`) so
-   * the real value is in hand before the PATCH ever goes out — `patchSettings`'s response
-   * is still used for the "Webhook token" masked DISPLAY field (that's the real,
-   * server-confirmed masked form), but the raw value used to build working copy-paste
-   * URLs comes from `freshToken`, set to the locally-generated UUID, never from the
-   * response (which is masked, per `SettingsStore.masked()` — see this component's doc
-   * comment on `freshToken` above). */
   async function handleGenerateToken() {
+    if (webhookToken && !window.confirm('Replace the webhook token? External integrations will need the new token.')) return;
     setTokenError(null);
     setTokenSubmitting(true);
-    const token = crypto.randomUUID();
-    const result = await patchSettings({ presenceWebhookToken: token });
-    setTokenSubmitting(false);
-    if (!result.ok) {
-      setTokenError(result.message);
-      return;
+    try {
+      const result = await generatePresenceToken(Boolean(webhookToken));
+      if (!result.ok) {
+        setTokenError(result.message);
+        return;
+      }
+      setWebhookToken(result.data.masked);
+      setFreshToken(result.data.token);
+    } catch {
+      setTokenError('Could not generate a token. Try again.');
+    } finally {
+      setTokenSubmitting(false);
     }
-    setWebhookToken(result.data.presenceWebhookToken);
-    setFreshToken(token);
+  }
+
+  async function handleRevokeToken() {
+    if (!window.confirm('Revoke the webhook token and disconnect external presence agents?')) return;
+    setTokenSubmitting(true);
+    setTokenError(null);
+    try {
+      const result = await revokePresenceToken();
+      if (!result.ok) setTokenError(result.message);
+      else {
+        setWebhookToken(null);
+        setFreshToken(null);
+      }
+    } finally {
+      setTokenSubmitting(false);
+    }
   }
 
   /** Final-review C1/M7: shown in place of a real token in every copy-paste URL/snippet
@@ -477,17 +459,22 @@ export function PresencePage() {
         wallsLoaded={wallsLoaded}
         zoneStates={zoneStates}
         agentsBySlug={agentsBySlug}
+        native={nativeStatuses}
         error={zoneError}
         onSetState={(wall, state) => { void handleSetState(wall, state); }}
       />
       <DisplayPowerPanel
         walls={walls}
         wallsLoaded={wallsLoaded}
-        fieldsFor={(wall) => dpForm[wall.id] ?? dpFieldsFromWall(wall)}
+        fieldsFor={(wall) => ({ ...dpFieldsFromWall(wall), ...dpForm[wall.id] })}
+        savingWall={savingWall}
+        savedWall={savedWall}
+        isDirty={(wall) => Object.keys(dpForm[wall.id] ?? {}).length > 0}
         errors={dpErrors}
         onChange={updateDpField}
         onSave={(wall) => { void saveDisplayPower(wall); }}
       />
+      <KioskDiagnosticsPanel walls={walls} />
       <SourcesPanel
         rows={sourceRows}
         walls={walls}
@@ -508,6 +495,7 @@ export function PresencePage() {
         error={tokenError}
         webhookUrl={webhookUrl}
         onGenerate={() => { void handleGenerateToken(); }}
+        onRevoke={() => { void handleRevokeToken(); }}
       />
     </PageTemplate>
   );

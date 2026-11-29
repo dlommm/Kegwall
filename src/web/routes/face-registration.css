@@ -9,6 +9,8 @@
 .face-registration__content {
   width: min(100%, 28rem);
   margin-inline: auto;
+  align-content: start;
+  padding-block: clamp(0.5rem, 5vh, 3rem);
 }
 
 .face-registration__content,
@@ -19,7 +21,8 @@
 }
 
 .face-registration h1 {
-  font-size: 2rem;
+  font-size: clamp(2.5rem, 10vw, 3.5rem);
+  font-weight: 800;
   line-height: 1.1;
 }
 
@@ -58,4 +61,60 @@
   display: inline-flex;
   align-items: center;
   text-decoration: underline;
+}
+
+.face-registration__content .face-registration__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.face-registration__consent input {
+  min-height: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  margin-block-start: 0.15rem;
+  accent-color: var(--accent);
+}
+
+.face-registration__code {
+  display: block;
+  padding: 0.85rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface, var(--bg));
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(2.25rem, 12vw, 3.5rem);
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+}
+
+.face-registration__content {
+  gap: 1.2rem;
+}
+
+.face-registration__content p {
+  max-width: 42ch;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.face-registration__content form {
+  padding-block: 1rem;
+  border-block: 1px solid var(--border, color-mix(in srgb, var(--text) 20%, transparent));
+}
+
+.face-registration__content label { gap: 0.45rem; }
+.face-registration__content input:not([type='checkbox']) { background: var(--surface, var(--bg)); }
+.face-registration__content .face-registration__consent { padding-block: 0.25rem; line-height: 1.45; }
+.face-registration button[type='button'] {
+  color: var(--text);
+  background: var(--surface, var(--bg));
+}
+
+
+.face-registration [role='alert'] { color: var(--danger, #ffab9f); }
+.face-registration :is(input, button, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }

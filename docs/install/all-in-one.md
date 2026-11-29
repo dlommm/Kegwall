@@ -1,73 +1,51 @@
-# Hands-free all-in-one kiosk
+# All-in-one kiosk
 
-An OptiPlex 7770 running the Kegwall Debian appliance can show the tap wall,
-sleep its built-in panel, wake from webcam motion, and recognize enrolled
-pourers. Guests register from their own phones by scanning the wall QR.
-Returning guests face the camera while they pour. The kiosk needs no touch input.
+An all-in-one PC can show the tap wall, dim and sleep its built-in panel, wake
+from camera motion, and recognize enrolled pourers. The PC stays running while
+the display sleeps.
 
-## Set up the OptiPlex
+## Debian native setup
 
-1. Update the installed Kegwall checkout and build the web app. Open the Dell
-   pop-up webcam and aim it at the person standing at the taps. Keep the PC
-   running so the camera can wake the panel.
-2. Under **Displays & Presence**, enable camera wake for the kiosk’s wall and
-   choose screensaver and screen-off delays. In **Webhook & agent**, copy the
-   presence token. Under **Settings → Integrations and alerts**, enable face
-   sign-in.
-3. Make Kegwall available at a trusted HTTPS address that guests can reach on
-   their phones. A phone browser needs a trusted certificate to use its camera.
-   The kiosk itself connects to Kegwall on localhost. See
-   [reverse proxy and HTTPS](docker.md#reverse-proxy-and-https).
-4. From the installed checkout on the OptiPlex, run the setup script and paste the
-   presence token when prompted. Substitute your Kegwall port, wall slug and HTTPS
-   origin.
-
-   ```sh
-   cd /opt/kegwall
-   sudo bash scripts/all-in-one-setup.sh 8080 main https://kegwall.example.com
-   ```
-
-   This switches the headless appliance’s display service to Chromium and X11.
-   Use SSH for setup. If display-token enforcement is on, pair the kiosk once
-   with a keyboard and assign it to the same wall slug used in the command.
-
-On a machine with an existing desktop, open
-`http://localhost:8080/kiosk/main?guestOrigin=https://kegwall.example.com` in
-Chromium and allow the camera. For X11 panel power in that setup, run the
-[display agent](display-agent.md#x11-kiosk-xset-dpms) in the same session.
-
-## Local face model and GPU
-
-Chromium runs the selected face model on the OptiPlex. **FaceRes** is the
-default and uses about 9 MB of model files with the detector and mesh. Kegwall
-loads the selected weights before the first pour and uses WebGL when available,
-with a CPU backend if WebGL cannot initialize. See [face model choices and
-re-enrollment](../setup/face-sign-in.md#changing-models).
-
-In a Chromium window on the OptiPlex, open `chrome://gpu` and check that WebGL
-shows **Hardware accelerated** and that the renderer lists the GTX 1050 if you
-want to confirm that specific GPU is in use.
+1. Install Kegwall with `--native-wall` or boot the Kegwall Debian ISO. On an
+   existing Debian 13 appliance, run native setup with the port and wall slug
+   for that display. Open a retractable webcam before testing. [Native setup and rollback](native-wall.md)
+2. In **Displays & Presence**, enable **Local camera wakes it** and set the
+   screensaver and screen-off delays. The native installer provisions a
+   display-power credential. In **Settings → Integrations and alerts**, enable
+   face sign-in if guests should be able to register.
+3. Under **Kiosk settings**, set an HTTPS address that phones on the guest
+   network can reach and trust. If display pairing is enforced, assign the
+   monitor to the configured wall. Verify physical sleep and wake on the
+   appliance. [Native acceptance checks](native-acceptance.md)
 
 ## At the tap
 
-- **New guest.** Scan **Scan to enroll for face sign-in**, enter a name, and
-  allow the phone camera. Keep one face in frame. Enrollment creates a profile
-  and stores a numeric face template. It never assigns a pour.
-- **Returning guest.** Face the OptiPlex camera as you pour. Kegwall checks one
-  active tap at a time and can apply a match only to that live pour. A missed or
-  ambiguous match follows the tap’s usual attribution fallback. Unclaimed pours
-  can be claimed through the phone menu.
-- **Idle.** The clock screensaver appears first. At the screen-off deadline, the
-  agent tells X11 to turn off the panel. Motion can then wake the display.
-  Verify this on the actual unit by waiting for screen-off and walking back in
-  front of the camera without touching a mouse or keyboard.
+- **New guest.** Scan the enrollment QR, enter a name or sign in, and consent.
+  Enter the code from the phone at the monitor by keyboard or touch. The
+  monitor captures the samples and the phone confirms when they are saved.
+  [Guest enrollment and face data](../setup/face-sign-in.md#register-from-a-phone-using-the-monitor-camera)
+- **Returning guest.** Face the camera while you pour. Matching runs during a
+  single eligible live pour. An unknown or ambiguous match falls back to the
+  usual attribution and manual claim flow.
+- **Idle.** The clock appears at the screensaver deadline. A supported sysfs
+  backlight then powers the panel down at the screen-off deadline. Motion can
+  wake the display when there is enough ambient light for the camera.
 
-If the display does not wake, check the camera under **Displays & Presence →
-Sources** and inspect `journalctl -u kegwall-kiosk -n 80` on the OptiPlex. Motion
-needs enough room light for the camera to see it with the panel fully off.
-For someone who already has a profile, the existing kiosk enrollment flow or
-an administrator can help manage their face data. An administrator can remove
-templates from **Users**.
+The browser uses the selected local model with WebGL when available and CPU as
+a fallback. The admin diagnostics report the backend in use.
+[Face model choices](../setup/face-sign-in.md#changing-models)
 
-To return to the display-only appliance profile, disable `kegwall-kiosk.service`
-and rerun [native wall setup](native-wall.md) with the original wall settings.
+## Existing X11 kiosks
+
+The X11 setup remains available for deployments that use its display power
+commands. On a headless Kegwall appliance, the existing X11 installer takes a
+port, wall slug and reachable guest origin, then prompts for the external
+presence token:
+
+```sh
+cd /opt/kegwall
+sudo bash scripts/all-in-one-setup.sh 8080 main https://kegwall.example.com
+```
+
+For an existing desktop session, open `/kiosk/<slug>` in the installed browser
+and configure the agent for that session. [X11 display agent](display-agent.md#x11-kiosk-xset-dpms)

@@ -35,6 +35,11 @@ export async function staticRoutes(app: FastifyInstance, webDir: string | undefi
     // silently 200 with the SPA shell instead of 404ing.
     if (req.method === 'GET' && !req.url.startsWith('/api')
       && !req.url.startsWith('/ws') && !req.url.startsWith('/labels')) {
+      if (/^\/(?:kiosk\/[a-zA-Z0-9_-]+\/?|display)(?:[?]|$)/.test(req.url)) {
+        const csp = reply.getHeader('content-security-policy');
+        reply.header('content-security-policy', `${csp}; frame-src 'none'`);
+        reply.header('permissions-policy', 'camera=(self), microphone=(), display-capture=()');
+      }
       return reply.sendFile('index.html', resolve(webDir));
     }
     return reply.code(404).send({ error: 'not_found', message: 'Route not found' });

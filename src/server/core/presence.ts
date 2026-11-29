@@ -24,6 +24,7 @@ interface Zone {
  * is presenceAttach.ts's job so this stays unit-testable with fake timers. */
 export class PresenceRegistry {
   private zones = new Map<string, Zone>();
+  private holds = new Map<string, { id: string; timeout: ReturnType<typeof setTimeout> }>();
 
   // motion_detected debounce for GLOBAL wakes (slug === null) -- tracked separately from
   // each zone's own `lastMotionEventAt` so a single global wake (e.g. a pour on any tap,
@@ -51,6 +52,9 @@ export class PresenceRegistry {
       if (!next.has(slug) && zone.timer) clearTimeout(zone.timer);
     }
     this.zones = next;
+    for (const [slug, hold] of this.holds) {
+      if (!next.has(slug)) this.releaseHold(slug, hold.id);
+    }
     for (const zone of this.zones.values()) {
       if (zone.state === 'active') {
         this.schedule(zone);
@@ -103,9 +107,28 @@ export class PresenceRegistry {
       : [this.zones.get(slug)].filter((z): z is Zone => z !== undefined);
     for (const zone of targets) {
       if (zone.timer) { clearTimeout(zone.timer); zone.timer = null; }
-      this.transition(zone, state);
+      if (!this.holds.has(zone.cfg.slug)) this.transition(zone, state);
       // Deliberately no schedule(): an explicit state holds until the next motion.
     }
+  }
+
+  holdActive(slug: string, id: string, maxMs: number): boolean {
+    const zone = this.zones.get(slug);
+    if (!zone || this.holds.has(slug)) return false;
+    const timeout = setTimeout(() => this.releaseHold(slug, id), maxMs);
+    this.holds.set(slug, { id, timeout });
+    this.transition(zone, 'active');
+    this.schedule(zone);
+    return true;
+  }
+
+  releaseHold(slug: string, id: string): void {
+    const hold = this.holds.get(slug);
+    if (hold?.id !== id) return;
+    clearTimeout(hold.timeout);
+    this.holds.delete(slug);
+    const zone = this.zones.get(slug);
+    if (zone) this.schedule(zone);
   }
 
   stateOf(slug: string): PowerState | undefined { return this.zones.get(slug)?.state; }
@@ -117,6 +140,8 @@ export class PresenceRegistry {
   }
 
   stop(): void {
+    for (const hold of this.holds.values()) clearTimeout(hold.timeout);
+    this.holds.clear();
     for (const zone of this.zones.values()) {
       if (zone.timer) clearTimeout(zone.timer);
       zone.timer = null;
@@ -126,6 +151,7 @@ export class PresenceRegistry {
   /** (Re)arms the idle chain from "activity just happened". Only called for 'active'. */
   private schedule(zone: Zone): void {
     if (zone.timer) { clearTimeout(zone.timer); zone.timer = null; }
+    if (this.holds.has(zone.cfg.slug)) return;
     const { screensaverAfterMinutes: saver, offAfterMinutes: off } = zone.cfg;
     if (saver !== null) {
       zone.timer = setTimeout(() => {

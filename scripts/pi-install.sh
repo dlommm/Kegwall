@@ -325,8 +325,11 @@ rollback() {
   status "failed: rolled back to the previous version — see journalctl -u kegwall-update"
   sudo -u kegwall git checkout --force "\$PREV" || true
   sudo -u kegwall npm ci || sudo -u kegwall npm ci --omit=optional || true
-  # The running process still serves the old in-memory version either way; the
-  # rollback just makes the on-disk tree match it again.
+  sudo -u kegwall npm run build || true
+  systemctl restart kegwall || true
+  if [ "\$(cat /etc/kegwall/display-mode 2>/dev/null || true)" = native ]; then
+    systemctl restart --no-block kegwall-wall.service || true
+  fi
 }
 trap rollback ERR
 
@@ -337,9 +340,53 @@ status installing
 sudo -u kegwall npm ci || sudo -u kegwall npm ci --omit=optional
 status building
 sudo -u kegwall npm run build
-trap - ERR
+native_refresh() (
+  # Download the installer assets from the official release tag into a root-owned
+  # staging directory. Never execute code from the service user's mutable checkout.
+  set -e
+  stage=\$(mktemp -d)
+  trap 'rm -rf -- "\$stage"' EXIT
+  while IFS= read -r asset; do
+    [ -n "\$asset" ] || continue
+    install -d -m 755 "\$stage/\$(dirname "\$asset")"
+    curl --fail --silent --show-error --location --proto '=https' --retry 2 \
+      "https://raw.githubusercontent.com/dlommm/Kegwall/\$TAG/\$asset" -o "\$stage/\$asset"
+  done <<'NATIVE_ASSETS'
+scripts/native-wall-setup.sh
+deploy/debian/kegwall-wall.service
+deploy/debian/native-wall-launch.sh
+deploy/debian/cog/install.sh
+deploy/debian/cog/cog-0.18.4-kegwall.patch
+deploy/debian/native-display/check-camera.sh
+deploy/debian/native-display/install.sh
+deploy/debian/native-display/agent.py
+deploy/debian/native-display/backlight.py
+deploy/debian/native-display/kegwall-backlight.service
+deploy/debian/native-display/kegwall-backlight.socket
+deploy/debian/native-display/kegwall-native-display.service
+NATIVE_ASSETS
+  bash "\$stage/scripts/native-wall-setup.sh" --dir "\$stage" --port "$PORT"
+)
 status restarting
 systemctl restart kegwall
+for attempt in \$(seq 1 30); do
+  if curl --noproxy "*" --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:$PORT/api/health >/dev/null; then break; fi
+  sleep 1
+done
+curl --noproxy "*" --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:$PORT/api/health >/dev/null
+if [ "\$(cat /etc/kegwall/display-mode 2>/dev/null || true)" = native ] &&
+   sudo -u kegwall git cat-file -e "\$TAG:deploy/debian/kegwall-wall.service"; then
+  if [ ! -s /etc/kegwall/native-wall.env ] ||
+     ! sudo -u kegwall git diff --quiet "\$PREV" "\$TAG" -- scripts/native-wall-setup.sh \
+       deploy/debian/cog deploy/debian/native-display deploy/debian/kegwall-wall.service \
+       deploy/debian/native-wall-launch.sh; then
+    status "configuring native display"
+    native_refresh
+  else
+    systemctl restart --no-block kegwall-wall.service
+  fi
+fi
+trap - ERR
 rm -f "\$STATUS"
 echo "kegwall-update: done — now on \$TAG"
 UPDATER
@@ -509,6 +556,7 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now kegwall kegwall-update.path kegwall-os-update.path kegwall-reboot.path kegwall-kiosk-restart.path
+systemctl restart kegwall
 
 if [ "$OS_UPDATES" = auto ]; then
   echo "==> Enabling unattended-upgrades"
@@ -527,8 +575,7 @@ if [ "$KIOSK" -eq 1 ] && [ "$NATIVE_WALL" -eq 1 ]; then
   echo "==> Kiosk mode: NATIVE wall client (cog / WPE WebKit) — lighter than chromium"
   # Renders the same web wall in WPE via cog+cage — arch-agnostic (Pi arm64 + amd64 mini-PC).
   # Delegates the deps + service + marker to its own script.
-  bash "$DIR/scripts/native-wall-setup.sh" --dir "$DIR" --port "$PORT" --slug main || \
-    echo "!! Native wall setup failed — the server itself is fine; see docs/install/native-wall.md and re-run scripts/native-wall-setup.sh later."
+  bash "$DIR/scripts/native-wall-setup.sh" --dir "$DIR" --port "$PORT"
 elif [ "$KIOSK" -eq 1 ]; then
   echo "==> Kiosk mode: this screen boots into the tap wall (chromium)"
   # --force: the kiosk answer above IS the consent to own the screen. The wizard
