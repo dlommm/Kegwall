@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.0](https://github.com/dlommm/Kegwall/compare/v2.3.0...v2.4.0) (2026-11-30)
+
+### Features
+
+* **kiosk:** add camera wake sensitivity and snapshot-based ignore zones ([6d663b4](https://github.com/dlommm/Kegwall/commit/6d663b4467a6e0bcb96b3ae7210ce354abda8c54))
+
+### Bug Fixes
+
+* **ui:** polish web layouts and isolate wall preview themes ([9d11ee3](https://github.com/dlommm/Kegwall/commit/9d11ee3e804952c44a2f22285287a290ab3b3839))
+
 ## Unreleased
 
 ### Added
