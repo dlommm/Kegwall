@@ -10,8 +10,6 @@
 
 * **ui:** polish web layouts and isolate wall preview themes ([9d11ee3](https://github.com/dlommm/Kegwall/commit/9d11ee3e804952c44a2f22285287a290ab3b3839))
 
-## Unreleased
-
 ### Added
 
 - Set camera wake sensitivity per wall under **Displays & Presence → Sleep timers**. The default
