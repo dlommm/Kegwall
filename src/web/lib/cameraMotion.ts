@@ -1,15 +1,18 @@
+import { CAMERA_MOTION_THRESHOLD, type CameraMotionZone } from '../../server/core/cameraMotionConfig.js';
+
 const FRAME_WIDTH = 160;
 const FRAME_HEIGHT = 120;
 /** A pixel's luma is considered "moved" once its 0-255 value shifts by more than this. */
 const LUMA_DELTA_THRESHOLD = 25;
 
 export interface CameraMotionOptions {
-  /** Called whenever a captured frame's changed-pixel fraction exceeds `threshold`. */
+  /** Called whenever a captured frame's changed-pixel fraction exceeds the configured threshold. */
   onMotion: () => void;
   /** Ms between captured frames. */
   intervalMs?: number;
-  /** Fraction (0-1) of pixels that must cross the luma delta to count as motion. */
-  threshold?: number;
+  /** Percent of unmasked pixels that must cross the luma delta. */
+  thresholdPercent?: number;
+  ignoreZones?: CameraMotionZone[];
   /** Dedicated kiosks must sample even if the panel puts the browser in the background. */
   runWhenHidden?: boolean;
   /** Defaults to `navigator.mediaDevices.getUserMedia`. */
@@ -23,16 +26,38 @@ export interface CameraMotionOptions {
  * without becoming its own performance problem. Exported for unit tests — it's the one
  * piece of `startCameraMotion` testable without a real camera/canvas.
  */
-export function diffFraction(prev: Uint8ClampedArray, curr: Uint8ClampedArray): number {
+export function diffFraction(
+  prev: Uint8ClampedArray,
+  curr: Uint8ClampedArray,
+  ignored?: Uint8Array,
+): number {
   const pixelCount = prev.length / 4;
   if (pixelCount === 0) return 0;
   let changed = 0;
+  let compared = 0;
   for (let i = 0; i < prev.length; i += 4) {
+    if (ignored?.[i / 4]) continue;
+    compared++;
     const lumaPrev = 0.299 * prev[i]! + 0.587 * prev[i + 1]! + 0.114 * prev[i + 2]!;
     const lumaCurr = 0.299 * curr[i]! + 0.587 * curr[i + 1]! + 0.114 * curr[i + 2]!;
     if (Math.abs(lumaCurr - lumaPrev) > LUMA_DELTA_THRESHOLD) changed += 1;
   }
-  return changed / pixelCount;
+  return compared === 0 ? 0 : changed / compared;
+}
+
+export function motionMask(width: number, height: number, zones: CameraMotionZone[]): Uint8Array | undefined {
+  if (zones.length === 0) return undefined;
+  const mask = new Uint8Array(width * height);
+  for (const { x, y, width: w, height: h } of zones) {
+    const left = Math.floor(x * width / 100);
+    const right = Math.ceil((x + w) * width / 100);
+    const top = Math.floor(y * height / 100);
+    const bottom = Math.ceil((y + h) * height / 100);
+    for (let row = top; row < bottom; row++) {
+      mask.fill(1, row * width + left, row * width + right);
+    }
+  }
+  return mask;
 }
 
 /**
@@ -57,7 +82,8 @@ export async function startCameraMotion(
   const {
     onMotion,
     intervalMs = 500,
-    threshold = 0.05,
+    thresholdPercent = CAMERA_MOTION_THRESHOLD.default,
+    ignoreZones = [],
     runWhenHidden = false,
     getUserMedia = (constraints: MediaStreamConstraints) => (
       navigator.mediaDevices.getUserMedia(constraints)
@@ -93,6 +119,8 @@ export async function startCameraMotion(
   // which is harmless — no motion gets reported, same as a quiet room.
   void video.play()?.catch(() => {});
 
+  const ignored = motionMask(FRAME_WIDTH, FRAME_HEIGHT, ignoreZones);
+  const threshold = thresholdPercent / 100;
   let previousFrame: Uint8ClampedArray | null = null;
   let stopped = false;
   let lastFrameTime = -1;
@@ -104,7 +132,7 @@ export async function startCameraMotion(
     lastFrameTime = video.currentTime;
     ctx.drawImage(video, 0, 0, FRAME_WIDTH, FRAME_HEIGHT);
     const currentFrame = ctx.getImageData(0, 0, FRAME_WIDTH, FRAME_HEIGHT).data;
-    if (previousFrame && diffFraction(previousFrame, currentFrame) > threshold) onMotion();
+    if (previousFrame && diffFraction(previousFrame, currentFrame, ignored) > threshold) onMotion();
     previousFrame = currentFrame;
   };
 

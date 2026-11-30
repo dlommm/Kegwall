@@ -1,3 +1,5 @@
+import { CAMERA_MOTION_THRESHOLD, type CameraMotionZone } from '../../../../server/core/cameraMotionConfig.js';
+import { CameraMotionZones } from './CameraMotionZones';
 import { getKioskCameraDiagnostics, testKioskCamera, type KioskCameraDiagnostics } from '../../../lib/admin/presence';
 import { usePolledFetch } from '../../../lib/usePolledFetch';
 import { useState } from 'react';
@@ -175,12 +177,25 @@ export function DisplayPowerPanel({
                     value={fields.offAfterMinutes ?? ''}
                     onChange={(e) => onChange(wall, 'offAfterMinutes', minutes(e.target.value))} />
                 </label>
-                <label className="presence-v2__camera-toggle">
-                  <input className="presence-v2__check" type="checkbox" disabled={saving}
-                    aria-label={`Local camera wakes ${wall.name}`} data-testid={`dp-camera-${wall.slug}`}
-                    checked={fields.cameraMotion} onChange={(e) => onChange(wall, 'cameraMotion', e.target.checked)} />
-                  <span>Wake on camera motion</span>
-                </label>
+                <div className="presence-v2__motion-controls">
+                  <label className="presence-v2__camera-toggle">
+                    <input className="presence-v2__check" type="checkbox" disabled={saving}
+                      aria-label={`Local camera wakes ${wall.name}`} data-testid={`dp-camera-${wall.slug}`}
+                      checked={fields.cameraMotion} onChange={(e) => onChange(wall, 'cameraMotion', e.target.checked)} />
+                    <span>Wake on camera motion</span>
+                  </label>
+                  {fields.cameraMotion && (
+                    <label className="presence-v2__field">
+                      <span>Minimum motion <b>{fields.cameraMotionThresholdPercent}%</b></span>
+                      <input type="range" min={CAMERA_MOTION_THRESHOLD.min} max={CAMERA_MOTION_THRESHOLD.max} step={1}
+                        disabled={saving} value={fields.cameraMotionThresholdPercent}
+                        aria-label={`Minimum camera motion, ${wall.name}`}
+                        aria-valuetext={`${fields.cameraMotionThresholdPercent}% of the frame outside ignore zones`}
+                        onChange={(e) => onChange(wall, 'cameraMotionThresholdPercent', Number(e.target.value))} />
+                      <small className="adm-sub">Raise to ignore smaller changes. Default {CAMERA_MOTION_THRESHOLD.default}%.</small>
+                    </label>
+                  )}
+                </div>
                 <details className="presence-v2__kiosk-settings">
                   <summary>Kiosk settings</summary>
                   <div className="presence-v2__kiosk-fields">
@@ -392,7 +407,11 @@ export function WebhookPanel({
   );
 }
 
-export function KioskDiagnosticsPanel({ walls }: { walls: Wall[] }) {
+export function KioskDiagnosticsPanel({ walls, onSaveZones }: {
+  walls: Wall[];
+  onSaveZones: (wall: Wall, zones: CameraMotionZone[]) => Promise<string | null>;
+}) {
+  const [editingWall, setEditingWall] = useState<string>();
   const [cameras, setCameras] = useState<KioskCameraDiagnostics[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   usePolledFetch((cancelled) => {
@@ -400,13 +419,14 @@ export function KioskDiagnosticsPanel({ walls }: { walls: Wall[] }) {
       if (!cancelled() && result.ok) setCameras(result.data);
     });
   }, { intervalMs: 5000 });
-  if (!cameras.length) return null;
+  const selectedWall = walls.find(({ slug }) => slug === editingWall);
+  if (!cameras.length && !selectedWall) return null;
   return (
     <Section title="Connected kiosks" testId="presence-kiosk-diagnostics"
       sub="A camera test opens the local camera briefly. Move in front of it to verify motion.">
       {message && <p role="status">{message}</p>}
       <Table className="presence-v2__diagnostics">
-        <thead><tr><th scope="col">Kiosk</th><th scope="col">Camera</th><th scope="col">Face model</th><th scope="col">Test</th></tr></thead>
+        <thead><tr><th scope="col">Kiosk</th><th scope="col">Camera</th><th scope="col">Face model</th><th scope="col">Camera tools</th></tr></thead>
         <tbody>
           {cameras.map(({ wall, provider, seenAt, status, testUntil, lastMotionAt }) => {
             const testing = !!testUntil && testUntil > Date.now();
@@ -426,19 +446,24 @@ export function KioskDiagnosticsPanel({ walls }: { walls: Wall[] }) {
                   <div className="adm-sub">Last report {formatRelativeTime(new Date(seenAt).toISOString())}</div>
                 </td>
                 <td><span className="presence-v2__mobile-label">Face model</span>{status?.faceState ? [status.faceModel, status.faceState, status.faceBackend].filter(Boolean).join(' · ') : 'Waiting for capture'}</td>
-                <td><Button disabled={testing} onClick={async () => {
+                <td><div className="presence-v2__camera-tools">
+                <Button onClick={() => setEditingWall(wall)}>Preview & ignore zones</Button>
+                <Button disabled={testing} onClick={async () => {
                   const result = await testKioskCamera(wall);
                   if (result.ok) {
                     setCameras((current) => current.map((camera) =>
                       camera.wall === wall ? { ...camera, testUntil: result.data.testUntil } : camera));
                     setMessage('Camera test requested.');
                   } else setMessage(result.message);
-                }}>{testing ? 'Camera test running' : 'Test camera and motion'}</Button></td>
+                }}>{testing ? 'Camera test running' : 'Test camera and motion'}</Button>
+                </div></td>
               </tr>
             );
           })}
         </tbody>
       </Table>
+      {selectedWall && <CameraMotionZones key={selectedWall.id} wall={selectedWall}
+        onClose={() => setEditingWall(undefined)} onSave={onSaveZones} />}
     </Section>
   );
 }

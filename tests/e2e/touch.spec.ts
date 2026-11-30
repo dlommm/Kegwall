@@ -110,7 +110,14 @@ test('Presence exposes both zone actions and saves timer changes on a phone', as
   const expand = page.getByRole('button', { name: 'Set timers for them' });
   if (await expand.isVisible()) await expand.click();
   await page.getByTestId('dp-saver-main').fill('5');
+  await page.getByTestId('dp-camera-main').check();
+  const sensitivity = page.getByRole('slider', { name: /minimum camera motion/i });
+  await expect(sensitivity).toHaveValue('5');
+  await sensitivity.press('End');
+  await expect(sensitivity).toHaveValue('50');
   await page.getByTestId('dp-save-main').click();
   await expect(page.getByTestId('dp-row-main').getByRole('status')).toHaveText('Saved');
+  const { wall } = await (await page.request.get(`${baseURL}/api/public/wall/main`)).json();
+  expect(wall.config.displayPower.cameraMotionThresholdPercent).toBe(50);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

@@ -73,8 +73,15 @@ export function updateKioskEnrollment(
 }
 
 export function reportKioskCamera(wall: string, status: (CameraStatus & { faceModel?: FaceModel; faceState?: string; faceBackend?: string }) | null) {
-  return httpRequest<{ testRemainingMs: number }>(`${kiosk(wall)}/camera`, {
+  return httpRequest<{ testRemainingMs: number; preview?: { id: string; remainingMs: number } }>(`${kiosk(wall)}/camera`, {
     method: 'POST', headers: kioskHeaders(), body: JSON.stringify({ status }),
     signal: AbortSignal.timeout(4_000),
+  });
+}
+
+export function submitKioskCameraPreview(wall: string, id: string, frame: string) {
+  return httpRequest<null>(`${kiosk(wall)}/preview/${id}`, {
+    method: 'POST', body: JSON.stringify({ frame }), headers: kioskHeaders(),
+    signal: AbortSignal.timeout(4000),
   });
 }

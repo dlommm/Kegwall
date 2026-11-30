@@ -1,4 +1,17 @@
 import { z } from 'zod';
+import { CAMERA_MOTION_THRESHOLD, MAX_CAMERA_MOTION_ZONES } from './cameraMotionConfig.js';
+
+export const cameraMotionConfigSchema = z.object({
+  cameraMotionThresholdPercent: z.number().int().min(CAMERA_MOTION_THRESHOLD.min).max(CAMERA_MOTION_THRESHOLD.max).optional(),
+  cameraMotionIgnoreZones: z.array(z.object({
+    x: z.number().int().min(0).max(99),
+    y: z.number().int().min(0).max(99),
+    width: z.number().int().min(1).max(100),
+    height: z.number().int().min(1).max(100),
+  }).refine((zone) => zone.x + zone.width <= 100 && zone.y + zone.height <= 100, {
+    message: 'Each ignore zone must fit inside the camera frame',
+  })).max(MAX_CAMERA_MOTION_ZONES).optional(),
+});
 
 /** Kegwall V2 (decision D2): the look a NEWLY created wall starts on. The schema default stays
  * 'classic' so a stored config without a `look` key keeps rendering as it always did. */
@@ -146,7 +159,7 @@ export const wallConfigSchema = z.object({
     return url.origin === value && url.hostname !== 'localhost' && url.hostname !== '[::1]' &&
       !url.hostname.endsWith('.localhost') && !url.hostname.startsWith('127.');
   }).optional(),
-  displayPower: z.object({
+  displayPower: cameraMotionConfigSchema.extend({
     screensaverAfterMinutes: z.number().int().min(1).nullable().default(null),
     offAfterMinutes: z.number().int().min(2).nullable().default(null),
     // Browser camera motion detection on the tablet page (frame differencing, no ML).

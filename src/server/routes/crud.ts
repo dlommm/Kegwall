@@ -24,7 +24,7 @@ import {
   createUser, createDrinker, listUsers, updateUser, deleteUser, deleteSessionsForUser,
 } from '../db/users.js';
 import { hashToken } from '../core/auth.js';
-import { NEW_WALL_LOOK, wallConfigSchema, parseWallConfig } from '../core/wallConfig.js';
+import { NEW_WALL_LOOK, cameraMotionConfigSchema, wallConfigSchema, parseWallConfig } from '../core/wallConfig.js';
 import { settingsSchema } from '../db/settings.js';
 import { countFaceEmbeddingsByDrinker, deleteFaceEmbeddingsForDrinker } from '../db/faceEmbeddings.js';
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors.js';
@@ -558,6 +558,8 @@ export async function crudRoutes(app: FastifyInstance, dataDir = './data') {
     const current = parseWallConfig(JSON.parse(existing.config));
     const config = body.config !== undefined ? wallConfigSchema.parse(body.config) : current;
     // Presence manages these independently of the Wall Editor's full-config writes.
+    config.displayPower.cameraMotionThresholdPercent ??= current.displayPower.cameraMotionThresholdPercent;
+    config.displayPower.cameraMotionIgnoreZones ??= current.displayPower.cameraMotionIgnoreZones;
     config.kioskGuestOrigin ??= current.kioskGuestOrigin;
     config.kioskCameraDeviceId ??= current.kioskCameraDeviceId;
     db.prepare('UPDATE walls SET slug = ?, name = ?, config = ? WHERE id = ?')
@@ -571,7 +573,7 @@ export async function crudRoutes(app: FastifyInstance, dataDir = './data') {
     const existing = db.prepare('SELECT slug, name, config FROM walls WHERE id = ?').get(id) as
       { slug: string; name: string; config: string } | undefined;
     if (!existing) throw new NotFoundError('wall');
-    const patch = z.object({
+    const patch = cameraMotionConfigSchema.extend({
       screensaverAfterMinutes: z.number().int().min(1).nullable().optional(),
       offAfterMinutes: z.number().int().min(2).nullable().optional(),
       cameraMotion: z.boolean().optional(),

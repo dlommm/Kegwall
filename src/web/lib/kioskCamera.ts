@@ -91,6 +91,27 @@ export class KioskCamera {
     void this.ensureCapture().catch(() => {});
   }
 
+  snapshot(): string | null {
+    const video = this.video;
+    if (!video || !hasFrame(video)) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = Math.max(1, Math.round(320 * video.videoHeight / video.videoWidth));
+    if (canvas.height > 320) {
+      canvas.width = Math.max(1, Math.round(320 * video.videoWidth / video.videoHeight));
+      canvas.height = 320;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = canvas.toDataURL('image/jpeg', 0.6);
+      return frame.startsWith('data:image/jpeg;base64,') ? frame : null;
+    } catch {
+      return null;
+    }
+  }
+
   async clone(): Promise<MediaStream> {
     if (!this.running) throw new Error('Camera is stopped');
     const stream = await this.ensureCapture();

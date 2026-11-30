@@ -31,7 +31,7 @@ import { ScreenCare } from '../components/ScreenCare';
 import { getDisplayToken } from '../lib/displayToken';
 import type { KioskEnrollmentStatus } from '../../server/core/kioskEnrollment.js';
 import { KioskEnrollment } from '../components/KioskEnrollment';
-import { pendingKioskEnrollment, reportKioskCamera } from '../lib/kioskEnrollment';
+import { pendingKioskEnrollment, reportKioskCamera, submitKioskCameraPreview } from '../lib/kioskEnrollment';
 import { useAllInOneCamera } from '../lib/useAllInOneCamera';
 import { MenuQr } from '../wall/looks/lookKit';
 import { useDisplayPower } from '../lib/displayPower';
@@ -264,18 +264,21 @@ export function WallPage({ allInOne = false, guestOrigin: guestOriginOverride }:
   const kioskReady = allInOne && wall !== null && !stale && connected;
   const [kiosk, setKiosk] = useState<{ wall: string; available: boolean; session: KioskEnrollmentStatus | null }>();
   const [testing, setTesting] = useState(false);
+  const [preview, setPreview] = useState<{ id: string; remainingMs: number }>();
+  const submittedPreview = useRef<string>(undefined);
   const testTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [enrolled, setEnrolled] = useState(false);
   const session = kioskReady && kiosk?.wall === slug ? kiosk?.session : null;
-  const { faceEnabled, status: cameraStatus, model, faceStatus, getUserMedia } = useAllInOneCamera(
+  const { faceEnabled, status: cameraStatus, model, faceStatus, getUserMedia, takeCameraSnapshot } = useAllInOneCamera(
     kioskReady,
-    baseConfig?.displayPower?.cameraMotion ?? false,
+    baseConfig?.displayPower,
     taps,
     wake,
     faceVersion,
     session?.phase,
     baseConfig?.kioskCameraDeviceId,
     testing,
+    !!preview && !session,
   );
   const pendingPoll = useRef(false);
   const lastCommit = useRef<string | undefined>(undefined);
@@ -295,7 +298,10 @@ export function WallPage({ allInOne = false, guestOrigin: guestOriginOverride }:
     }).finally(() => { pendingPoll.current = false; });
   }, { enabled: kioskReady && faceEnabled && !!guestOrigin, intervalMs: 2500, restartKey: slug });
   useEffect(() => {
-    if (!kioskReady) setTesting(false);
+    if (!kioskReady) {
+      setTesting(false);
+      setPreview(undefined);
+    }
     return () => clearTimeout(testTimer.current);
   }, [kioskReady, slug]);
   usePolledFetch((cancelled) => {
@@ -304,13 +310,29 @@ export function WallPage({ allInOne = false, guestOrigin: guestOriginOverride }:
       ...cameraStatus, faceModel: model, faceState: faceStatus.state, faceBackend: faceStatus.backend,
     } : null).then((result) => {
       if (cancelled() || !result.ok) return;
-      const { testRemainingMs } = result.data;
+      const { testRemainingMs, preview: next } = result.data;
+      setPreview(next?.id === submittedPreview.current ? undefined : next);
       clearTimeout(testTimer.current);
       setTesting(testRemainingMs > 0);
       if (testRemainingMs > 0) testTimer.current = setTimeout(() => setTesting(false), testRemainingMs);
     });
   }, { enabled: kioskReady && (window.location.hostname === 'localhost' || !!getDisplayToken()),
     intervalMs: 5000, restartKey: slug });
+  const previewReady = cameraStatus?.state === 'streaming';
+  useEffect(() => {
+    if (!preview || !slug || !kioskReady) return;
+    const timer = setTimeout(() => setPreview(undefined), preview.remainingMs);
+    return () => clearTimeout(timer);
+  }, [preview, slug, kioskReady]);
+  useEffect(() => {
+    if (!preview || !previewReady || !slug || session || !kioskReady || submittedPreview.current === preview.id) return;
+    const frame = takeCameraSnapshot();
+    if (!frame) return;
+    submittedPreview.current = preview.id;
+    void submitKioskCameraPreview(slug, preview.id, frame).then((result) => {
+      if (!result.ok && result.status === 0 && submittedPreview.current === preview.id) submittedPreview.current = undefined;
+    });
+  }, [preview, previewReady, slug, session, kioskReady, takeCameraSnapshot]);
   const finishEnrollment = useCallback((success: boolean) => {
     setKiosk((current) => current ? { ...current, session: null } : current);
     if (success) setEnrolled(true);

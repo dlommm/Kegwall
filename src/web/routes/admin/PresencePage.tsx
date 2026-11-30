@@ -1,3 +1,4 @@
+import type { CameraMotionZone } from '../../../server/core/cameraMotionConfig.js';
 import { generatePresenceToken, revokePresenceToken, updateWallPresence } from '../../lib/admin/presence';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -247,6 +248,19 @@ export function PresencePage() {
     }
   }
 
+  async function saveMotionZones(wall: Wall, zones: CameraMotionZone[]) {
+    if (dpWrite.current) return 'Another wall setting is being saved. Try again shortly.';
+    dpWrite.current = true;
+    try {
+      const result = await updateWallPresence(wall.id, { cameraMotionIgnoreZones: zones });
+      if (!result.ok) return result.message;
+      setWalls((prev) => prev.map((item) => item.id === wall.id ? result.data : item));
+      return null;
+    } finally {
+      dpWrite.current = false;
+    }
+  }
+
   // --- Task 5: motion-sources add/edit/delete --------------------------------------------
 
   function openAddSource() {
@@ -474,7 +488,7 @@ export function PresencePage() {
         onChange={updateDpField}
         onSave={(wall) => { void saveDisplayPower(wall); }}
       />
-      <KioskDiagnosticsPanel walls={walls} />
+      <KioskDiagnosticsPanel walls={walls} onSaveZones={saveMotionZones} />
       <SourcesPanel
         rows={sourceRows}
         walls={walls}

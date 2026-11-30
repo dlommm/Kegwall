@@ -49,6 +49,16 @@ missing or unable to stream. The zone's agent count tracks power-stream
 connections and the hardware readback appears separately. Restart the display
 from Admin or run `sudo systemctl restart kegwall-wall`.
 
+Under **Sleep timers**, raise **Minimum motion** to reduce sensitivity. The
+default is 5% of the camera frame outside any ignore zones. Try 10–15% if
+small changes wake the display. Under **Connected kiosks**, open **Preview &
+ignore zones**, take a snapshot, and drag rectangles over the TV or other
+areas to exclude. Save the zones, then test motion with the panel off. Zones
+apply to camera wake and leave face capture unchanged. The preview requires
+a provisioned native kiosk or a paired browser kiosk. Only the requesting
+administrator can retrieve the snapshot. The server holds it in memory until
+it is read or expires, and the preview clears when its panel closes.
+
 ## Backlight control
 
 For a local native install, the installer generates a wall-scoped credential

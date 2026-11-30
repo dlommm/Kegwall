@@ -185,6 +185,8 @@ export function TabletPage() {
   // Read ahead of both trigger sites below (pointer fallback + camera motion) since the
   // pointer fallback needs to know whether camera motion is even in play.
   const cameraMotionEnabled = wall?.config.displayPower.cameraMotion ?? false;
+  const thresholdPercent = wall?.config.displayPower.cameraMotionThresholdPercent;
+  const ignoreZones = wall?.config.displayPower.cameraMotionIgnoreZones;
 
   // Task 7 (face sign-in, Plan B): the face-match pipeline's ref choreography -- the
   // "at most one at a time" guard, candidate resolution into the one-tap confirm
@@ -239,6 +241,8 @@ export function TabletPage() {
     let disposed = false;
     let stop: (() => void) | null = null;
     startCameraMotion({
+      thresholdPercent,
+      ignoreZones,
       onMotion: () => {
         // Task 7: the pipeline's primary trigger. Unthrottled (unlike wake() below) --
         // the ref guard above already makes a redundant call here a no-op, so there's
@@ -260,7 +264,7 @@ export function TabletPage() {
       disposed = true;
       stop?.();
     };
-  }, [cameraMotionEnabled, wake, maybeStartFacePipeline]);
+  }, [cameraMotionEnabled, thresholdPercent, ignoreZones, wake, maybeStartFacePipeline]);
 
   const loadPourers = useCallback(() => {
     setPourersStatus('loading');

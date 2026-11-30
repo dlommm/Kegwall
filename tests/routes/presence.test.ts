@@ -325,4 +325,18 @@ describe('native kiosk presence configuration', () => {
       payload: { offAfterMinutes: 3 } })).statusCode).toBe(400);
     expect((await injectAsAdmin({ url })).json().config.displayPower.offAfterMinutes).toBeNull();
   });
+  it('stores and validates camera tuning without discarding it on a wall editor save', async () => {
+    const wall = app.ctx.db.prepare("SELECT id FROM walls WHERE slug = 'main'").get() as { id: number };
+    const url = `/api/walls/${wall.id}`;
+    const zones = [{ x: 20, y: 30, width: 40, height: 20 }];
+    const tuning = { cameraMotionThresholdPercent: 15, cameraMotionIgnoreZones: zones };
+    const patch = (payload: object) => injectAsAdmin({ method: 'PATCH', url: `${url}/presence`, payload });
+    expect((await patch(tuning)).statusCode).toBe(200);
+    expect((await patch({ cameraMotionThresholdPercent: 0 })).statusCode).toBe(400);
+    expect((await patch({ cameraMotionIgnoreZones: [{ ...zones[0], x: 99 }] })).statusCode).toBe(400);
+    expect((await injectAsAdmin({ method: 'PATCH', url, payload: { config: { columns: 3 } } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/public/wall/main' })).json().wall.config.displayPower).toMatchObject(tuning);
+    expect((await patch({ cameraMotionIgnoreZones: [] })).json().config.displayPower.cameraMotionIgnoreZones).toEqual([]);
+  });
+
 });

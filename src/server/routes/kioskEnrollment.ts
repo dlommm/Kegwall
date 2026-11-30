@@ -17,6 +17,9 @@ import {
 const SESSION_MS = 120_000;
 const KIOSK_LEASE_MS = 12_000;
 const CAPTURE_MS = 45_000;
+const PREVIEW_MS = 20_000;
+const MAX_PENDING_PREVIEWS = 8;
+const MAX_PREVIEW_LENGTH = 64_000;
 const RESULT_MS = 300_000;
 const base = '/api/face-enrollment';
 const wallSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
@@ -62,7 +65,8 @@ export async function kioskEnrollmentRoutes(app: FastifyInstance) {
   const kiosks = new Map<string, { key: string; until: number }>();
   const completed = new Map<string, { key: string; until: number; id: string }>();
   const cameraTests = new Map<string, number>();
-  const cameras = new Map<string, { wall: string; seenAt: number; provider: 'browser'; status: z.infer<typeof cameraStatus> }>();
+  const cameraPreviews = new Map<string, { id: string; key: string; ownerId: number; expiresAt: number; frame?: string }>();
+  const cameras = new Map<string, { wall: string; key: string; seenAt: number; provider: 'browser'; status: z.infer<typeof cameraStatus> }>();
   const cameraStatus = z.object({
     state: z.enum(['starting', 'streaming', 'recovering', 'blocked']),
     label: z.string().max(160).optional(),
@@ -96,6 +100,7 @@ export async function kioskEnrollmentRoutes(app: FastifyInstance) {
     for (const [wall, result] of completed) if (result.until <= now) completed.delete(wall);
     for (const [wall, camera] of cameras) if (now - camera.seenAt > 25_000) cameras.delete(wall);
     for (const [wall, until] of cameraTests) if (until <= now) cameraTests.delete(wall);
+    for (const [wall, preview] of cameraPreviews) if (preview.expiresAt <= now) cameraPreviews.delete(wall);
     const settings = app.ctx.settings.get('faceSignIn');
     for (const session of sessions.values()) {
       if (!live(session)) {
@@ -166,17 +171,23 @@ export async function kioskEnrollmentRoutes(app: FastifyInstance) {
 
   app.post(`${base}/kiosk/:wall/camera`, { ...kioskOptions, bodyLimit: 2048 }, async (req, reply) => {
     const { wall } = wallParams.parse(req.params);
-    if (!kioskKey(req, wall)) return reply.code(403).send({ error: 'Unauthorized display' });
+    const key = kioskKey(req, wall);
+    if (!key) return reply.code(403).send({ error: 'Unauthorized display' });
     const { status } = z.object({ status: cameraStatus }).parse(req.body);
-    cameras.set(wall, { wall, status, provider: 'browser', seenAt: Date.now() });
+    cameras.set(wall, { wall, key, status, provider: 'browser', seenAt: Date.now() });
     const deadline = cameraTests.get(wall) ?? 0;
-    return { testRemainingMs: Math.max(deadline - Date.now(), 0) };
+    const preview = cameraPreviews.get(wall);
+    return {
+      testRemainingMs: Math.max(deadline - Date.now(), 0),
+      preview: preview && preview.key === key && !preview.frame && preview.expiresAt > Date.now()
+        ? { id: preview.id, remainingMs: preview.expiresAt - Date.now() } : undefined,
+    };
   });
 
   app.get(`${base}/diagnostics`, { preHandler: requireRole('admin') }, async (_req, reply) => {
     reply.header('cache-control', 'no-store');
     sweep();
-    return [...cameras.values()].map((camera) => ({
+    return [...cameras.values()].map(({ key: _key, ...camera }) => ({
       ...camera, testUntil: cameraTests.get(camera.wall),
       lastMotionAt: app.ctx.motion.statusOf(`camera:${camera.wall}`).lastTriggeredAt,
     }));
@@ -190,6 +201,59 @@ export async function kioskEnrollmentRoutes(app: FastifyInstance) {
     if (!cameras.has(wall)) return reply.code(409).send({ error: 'The kiosk is not reporting diagnostics' });
     if (!cameraTests.has(wall)) cameraTests.set(wall, Date.now() + 25_000);
     return { testUntil: cameraTests.get(wall) };
+  });
+
+  app.post(`${base}/diagnostics/:wall/preview`, {
+    preHandler: requireRole('admin'),
+    config: { rateLimit: { max: 8, timeWindow: '1 minute' } },
+  }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const { wall } = wallParams.parse(req.params);
+    sweep();
+    const camera = cameras.get(wall);
+    if (!camera) return reply.code(409).send({ error: 'The kiosk is not reporting diagnostics' });
+    if (byWall.has(wall)) return reply.code(409).send({ error: 'The kiosk camera is in use for enrollment' });
+    if (!cameraPreviews.has(wall) && cameraPreviews.size >= MAX_PENDING_PREVIEWS) {
+      return reply.code(429).send({ error: 'Camera preview is busy. Try again shortly.' });
+    }
+    const existing = cameraPreviews.get(wall);
+    if (existing && existing.ownerId !== req.user!.id) {
+      return reply.code(409).send({ error: 'Another administrator requested a preview for this wall' });
+    }
+    const id = randomUUID();
+    cameraPreviews.set(wall, { id, key: camera.key, ownerId: req.user!.id, expiresAt: Date.now() + PREVIEW_MS });
+    return { id };
+  });
+
+  const previewParams = wallParams.extend(sessionSchema.shape);
+  app.post(`${base}/kiosk/:wall/preview/:id`, {
+    ...kioskOptions, bodyLimit: MAX_PREVIEW_LENGTH + 1024,
+  }, async (req, reply) => {
+    const { wall, id } = previewParams.parse(req.params);
+    const key = kioskKey(req, wall);
+    const preview = cameraPreviews.get(wall);
+    if (!key || !preview || preview.key !== key || preview.id !== id ||
+        preview.expiresAt <= Date.now() || byWall.has(wall)) return reply.code(404).send();
+    if (!preview.frame) {
+      const { frame } = z.object({
+        frame: z.string().max(MAX_PREVIEW_LENGTH).regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/),
+      }).parse(req.body);
+      preview.frame = frame;
+    }
+    return reply.code(204).send();
+  });
+
+  app.get(`${base}/diagnostics/:wall/preview/:id`, { preHandler: requireRole('admin') }, async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    const { wall, id } = previewParams.parse(req.params);
+    const preview = cameraPreviews.get(wall);
+    if (!preview || preview.id !== id || preview.ownerId !== req.user!.id ||
+        preview.expiresAt <= Date.now()) {
+      return reply.code(404).send({ error: 'No frame arrived. Check the kiosk camera and retry.' });
+    }
+    if (!preview.frame) return { frame: null };
+    cameraPreviews.delete(wall);
+    return { frame: preview.frame };
   });
 
   app.post(`${base}/phone/:wall`, {
@@ -229,6 +293,7 @@ export async function kioskEnrollmentRoutes(app: FastifyInstance) {
     if (!app.ctx.presence.holdActive(wall, session.id, SESSION_MS + CAPTURE_MS)) {
       return reply.code(409).send({ error: 'The monitor is unavailable' });
     }
+    cameraPreviews.delete(wall);
     sessions.set(session.id, session);
     byWall.set(wall, session);
     return reply.code(201).send({ id: session.id, token: session.phone, code: session.code });

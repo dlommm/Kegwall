@@ -1,3 +1,4 @@
+import type { CameraMotionZone } from '../../../server/core/cameraMotionConfig.js';
 // --- Displays & Presence hub Tasks 4/5: /admin/presence ----------------------
 // From db/settings.ts, a plain db module — safe to type-import (see ./settings.ts's doc
 // comment on that file).
@@ -91,6 +92,8 @@ export function updateWallPresence(id: number, fields: {
   screensaverAfterMinutes?: number | null;
   offAfterMinutes?: number | null;
   cameraMotion?: boolean;
+  cameraMotionThresholdPercent?: number;
+  cameraMotionIgnoreZones?: CameraMotionZone[];
   kioskGuestOrigin?: string | null;
   kioskCameraDeviceId?: string | null;
 }) {
@@ -120,4 +123,14 @@ export function getKioskCameraDiagnostics() {
 
 export function testKioskCamera(wall: string) {
   return request<{ testUntil: number }>(`/api/face-enrollment/diagnostics/${encodeURIComponent(wall)}/test`, { method: 'POST' });
+}
+
+const previewPath = (wall: string) => `/api/face-enrollment/diagnostics/${encodeURIComponent(wall)}/preview`;
+
+export function requestCameraPreview(wall: string) {
+  return request<{ id: string }>(previewPath(wall), { method: 'POST', signal: AbortSignal.timeout(5000) });
+}
+
+export function getCameraPreview(wall: string, id: string) {
+  return request<{ frame: string | null }>(`${previewPath(wall)}/${id}`, { signal: AbortSignal.timeout(4000) });
 }

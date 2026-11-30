@@ -96,3 +96,53 @@ test('a phone requests monitor capture and reports success after the confirmed k
     await Promise.all([monitor.close(), phone.close()]);
   }
 });
+
+test('an admin can snapshot the paired kiosk and draw a saved ignore zone', async ({ browser, page }) => {
+  const monitor = await browser.newContext();
+  await monitor.addInitScript((token) => {
+    localStorage.setItem('kegwall.displayToken', token);
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      const context = canvas.getContext('2d')!;
+      let tick = 0;
+      function draw() {
+        context.fillStyle = '#21252b';
+        context.fillRect(0, 0, 320, 180);
+        context.fillStyle = '#e29b60';
+        context.fillRect(tick++ % 100, 40, 100, 81);
+      }
+      draw();
+      setInterval(draw, 100);
+      return canvas.captureStream(10);
+    };
+  }, displayToken);
+  try {
+    const kiosk = await monitor.newPage();
+    await kiosk.goto(`${origin}/kiosk/main`);
+    const admin = await page.request.post(`${origin}/api/auth/setup`, { data: {
+      username: 'operator', displayName: 'Operator', password: 'local-test-password',
+    } });
+    expect(admin.ok()).toBe(true);
+    await page.goto(`${origin}/admin/presence`);
+    await page.getByRole('button', { name: 'Preview & ignore zones' }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Take snapshot' }).click();
+    const image = page.getByRole('img', { name: 'Snapshot from the kiosk camera' });
+    await expect(image).toBeVisible({ timeout: 15_000 });
+    const bounds = (await image.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width * 0.1, bounds.y + bounds.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.7);
+    await page.mouse.up();
+    await expect(page.getByRole('group', { name: 'Ignore zone 1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save zones' }).click();
+    await expect(image).toHaveCount(0);
+    const updated = await (await page.request.get(`${origin}/api/public/wall/main`)).json();
+    expect(updated.wall.config.displayPower.cameraMotionIgnoreZones).toEqual([
+      { x: 10, y: 20, width: 40, height: 50 },
+    ]);
+  } finally {
+    await monitor.close();
+  }
+});

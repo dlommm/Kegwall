@@ -1153,3 +1153,37 @@
   .presence-v2__diagnostics tbody tr { grid-template-columns: minmax(0, 1fr); }
   .presence-v2__mobile-label { display: block; color: var(--text-dim); font-size: 0.875rem; }
 }
+
+.presence-v2__motion-controls { min-width: 0; }
+.presence-v2__motion-controls input[type='range'] { width: 100%; accent-color: var(--accent); }
+.presence-v2__motion-controls b { font-variant-numeric: tabular-nums; }
+.presence-v2__camera-tools, .presence-v2__zone-editor { display: grid; gap: 10px; justify-items: start; }
+.presence-v2__preview { position: relative; width: 100%; touch-action: none; cursor: crosshair; overflow: hidden; }
+.presence-v2__preview img { display: block; width: 100%; pointer-events: none; }
+.presence-v2__preview-zone {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #f4c46a;
+  background: rgb(244 196 106 / 0.25);
+  color: white;
+  text-shadow: 0 0 3px black;
+  pointer-events: none;
+}
+.presence-v2__zone-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  border: 1px solid var(--border);
+  padding: 10px;
+}
+.presence-v2__zone-fields > button { grid-column: 1 / -1; justify-self: start; }
+
+@media (max-width: 900px) {
+  .presence-v2__motion-controls { grid-column: 1 / -1; }
+}
+
+@media (max-width: 460px) {
+  .presence-v2__zone-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -1,3 +1,4 @@
+import { CAMERA_MOTION_THRESHOLD } from '../../../../server/core/cameraMotionConfig.js';
 import type { PresenceSourcesResponse, Wall } from '../../../lib/adminApi';
 import type { PowerStage } from '../../../lib/displayPower';
 import { safeParseWallConfig } from '../../../lib/wallEditorConfig';
@@ -33,6 +34,7 @@ export interface DpFields {
   screensaverAfterMinutes: number | null;
   offAfterMinutes: number | null;
   cameraMotion: boolean;
+  cameraMotionThresholdPercent: number;
   kioskGuestOrigin: string | null;
   kioskCameraDeviceId: string | null;
 }
@@ -43,6 +45,7 @@ export function dpFieldsFromWall(wall: Wall): DpFields {
     screensaverAfterMinutes: displayPower.screensaverAfterMinutes,
     offAfterMinutes: displayPower.offAfterMinutes,
     cameraMotion: displayPower.cameraMotion,
+    cameraMotionThresholdPercent: displayPower.cameraMotionThresholdPercent ?? CAMERA_MOTION_THRESHOLD.default,
     kioskGuestOrigin: kioskGuestOrigin ?? null,
     kioskCameraDeviceId: kioskCameraDeviceId ?? null,
   };

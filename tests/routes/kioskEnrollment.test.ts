@@ -113,4 +113,33 @@ describe('monitor face enrollment', () => {
     })).statusCode).toBe(404);
     expect(listFaceEmbeddings(app.ctx.db, model)).toHaveLength(0);
   });
+  it('authorizes a one-use camera snapshot for the requesting administrator and paired kiosk', async () => {
+    const admin = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: {
+      username: 'operator', displayName: 'Operator', password: 'local-test-password',
+    } });
+    const cookies = { session: admin.cookies[0]!.value };
+    const previewUrl = `${base}/diagnostics/main/preview`;
+    expect((await app.inject({ method: 'POST', url: previewUrl })).statusCode).toBe(401);
+    const report = () => app.inject({ method: 'POST', url: `${base}/kiosk/main/camera`, headers: kiosk, payload: { status: null } });
+    await report();
+    const request = await app.inject({ method: 'POST', url: previewUrl, cookies });
+    expect(request.statusCode).toBe(200);
+    const { id } = request.json();
+    expect((await report()).json().preview.id).toBe(id);
+    const uploadUrl = `${base}/kiosk/main/preview/${id}`;
+    const frame = 'data:image/jpeg;base64,/9j/2Q==';
+    const upload = (headers: typeof kiosk, image = frame) => app.inject({
+      method: 'POST', url: uploadUrl, headers, payload: { frame: image },
+    });
+    expect((await upload(other)).statusCode).toBe(404);
+    expect((await upload(kiosk, 'data:image/svg+xml;base64,AAAA')).statusCode).toBe(400);
+    expect((await upload(kiosk)).statusCode).toBe(204);
+    expect((await app.inject({ url: `${previewUrl}/${id}` })).statusCode).toBe(401);
+    const result = await app.inject({ url: `${previewUrl}/${id}`, cookies });
+    expect(result.headers['cache-control']).toBe('no-store');
+    expect(result.json()).toEqual({ frame });
+    expect((await app.inject({ url: `${previewUrl}/${id}`, cookies })).statusCode).toBe(404);
+    expect((await app.inject({ url: `${base}/diagnostics`, cookies })).body).not.toContain(kiosk['x-display-token']);
+  });
+
 });
