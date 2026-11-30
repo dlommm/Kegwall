@@ -70,6 +70,20 @@ describe('ThemeProvider', () => {
     expect(computed.getPropertyValue('--bg').trim()).toBe(getTheme('taproom').tokens['--bg']);
   });
 
+  it('keeps a nested preview theme from changing its parent or a sibling preview', () => {
+    const { container } = render(
+      <ThemeProvider theme={{ id: 'taproom' }}>
+        <ThemeProvider theme={{ id: 'cream' }}>Preview one</ThemeProvider>
+        <ThemeProvider theme={{ id: 'mono' }}>Preview two</ThemeProvider>
+      </ThemeProvider>,
+    );
+
+    const scopes = [...container.querySelectorAll(`.${THEME_SCOPE_CLASS}`)];
+    expect(scopes.map((el) => getComputedStyle(el).getPropertyValue('--bg').trim())).toEqual(
+      ['taproom', 'cream', 'mono'].map((theme) => getTheme(theme).tokens['--bg']),
+    );
+  });
+
   it('customCss wins over both the base theme tokens and overrides', () => {
     const { container } = render(
       <ThemeProvider

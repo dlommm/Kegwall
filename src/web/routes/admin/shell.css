@@ -92,7 +92,8 @@
 }
 
 .adm-top__brand {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 260px;
   overflow: hidden;
   margin-right: 8px;
@@ -152,6 +153,7 @@
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .adm-top__search kbd {
@@ -226,11 +228,10 @@
 /* Sub-tabs: the current destination's sections, each an existing admin URL. */
 .adm-subtabs {
   display: flex;
-  gap: 26px;
+  flex-wrap: wrap;
+  gap: 0 24px;
   max-width: 1360px;
   margin: 0 auto;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .adm-subtabs__link {
@@ -269,33 +270,38 @@
    sentence that says what the page is about. */
 .adm-page__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 32px;
+  gap: 16px 28px;
   margin: 20px 0 28px;
-  padding: 26px 28px 28px;
+  padding: 24px 28px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
-.adm-page__head > :first-child > :first-child {
-  margin-top: 0;
+.adm-page__say {
+  flex: 1 1 24rem;
+  min-width: 0;
 }
 
 .adm-page__crumb {
-  margin-top: 22px;
+  margin: 0;
   color: var(--text-faint);
   font-size: 15px;
 }
 
 .adm-page__title {
   max-width: 900px;
-  margin: 28px 0 0;
+  margin: 0;
   font-family: var(--font-body);
-  font-size: 44px;
+  font-size: 2.5rem;
   font-weight: 700;
   line-height: 1.08;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .adm-page__crumb + .adm-page__title {
@@ -304,9 +310,10 @@
 
 .adm-page__sub {
   max-width: 760px;
-  margin: 12px 0 0;
+  margin: 10px 0 0;
   color: var(--text-dim);
-  font-size: 19px;
+  font-size: 1.0625rem;
+  text-wrap: pretty;
 }
 
 /* The page's lead figures, under the sentence. */
@@ -342,8 +349,14 @@
 
 .adm-page__actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   gap: 10px;
+}
+
+.adm-route-loading {
+  padding-block: var(--space-5);
 }
 
 .adm-h2 {
@@ -372,15 +385,12 @@
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
+  transition: transform var(--motion-press) var(--ease-out), box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
 .adm-btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.adm-btn {
-  transition: transform var(--motion-press, 120ms) var(--ease-out), box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
 .adm-btn:active:not(:disabled) {
@@ -527,6 +537,7 @@
   position: relative;
   max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   /* A list is one panel on the page (Kegwall 2.1 contrast). */
   padding: 6px 14px;
   border-radius: var(--radius-lg);
@@ -640,7 +651,8 @@
 
 .adm-menu__item[data-highlighted] {
   background: var(--surface-3, color-mix(in srgb, var(--text) 9%, transparent));
-  box-shadow: inset 3px 0 0 var(--accent);
+  outline: 1px solid var(--text-dim);
+  outline-offset: -1px;
 }
 
 .adm-menu__item[data-disabled] {
@@ -822,6 +834,10 @@
 
 .adm-tabs__tab:hover {
   color: var(--text);
+}
+
+.adm-tabs__tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .adm-tabs__tab[aria-selected='true'] {
@@ -1128,7 +1144,6 @@
 
 .adm-sheet__link.is-on {
   background: var(--surface-3, color-mix(in srgb, var(--text) 9%, transparent));
-  box-shadow: inset 4px 0 0 var(--accent);
   font-weight: 700;
 }
 
@@ -1202,6 +1217,20 @@
     gap: 12px;
   }
 
+  .adm-subtabs {
+    gap: 0 16px;
+  }
+
+  .adm-subtabs__link {
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+
+  .adm-tabs:not(.adm-tabs--rail) {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
   .adm-top__brand {
     flex: 0 1 auto;
     min-width: 0;
@@ -1224,11 +1253,13 @@
     padding: 16px;
   }
 
+  .adm-page__say {
+    flex: auto;
+  }
+
   .adm-page__title {
-    margin-top: 16px;
-    font-size: clamp(1.5rem, 7vw, 1.875rem);
+    font-size: 1.75rem;
     line-height: 1.15;
-    overflow-wrap: anywhere;
   }
 
   .adm-page__sub {
@@ -1248,6 +1279,12 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .adm-drawer[data-state='open'] { animation-name: adm-sheet-in; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-btn:active:not(:disabled) {
+    transform: none;
   }
 }
 

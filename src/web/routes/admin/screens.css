@@ -581,8 +581,17 @@
 
   .studio > .adm-tabs--rail {
     position: static;
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 6px;
+  }
+
+  .studio .adm-tabs--rail .adm-tabs__tab {
+    border: 1px solid var(--border);
+  }
+
+  .studio .adm-tabs--rail .adm-tabs__tab[aria-selected='true'] {
+    border-color: var(--border-strong);
   }
 
   .studio-inspector {

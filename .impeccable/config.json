@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/web/routes/admin/pages.css"
+        ],
+        "createdAt": "2026-11-30T03:48:28.517Z",
+        "reason": "Agent: the Beers guide specifies the SRM-colored row edge as a beer-color indicator. The thin highlight keeps dark beers visible."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/web/routes/admin/auth.css"
+        ],
+        "createdAt": "2026-11-30T03:48:29.625Z",
+        "reason": "Agent: the cream edge represents foam on the beer-level illustration shown during sign-in and setup."
+      }
+    ]
+  }
+}

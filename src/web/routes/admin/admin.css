@@ -91,6 +91,25 @@
   box-shadow: var(--shadow-float);
 }
 
+.notification-bell__panel:focus {
+  outline: none;
+}
+
+@media (max-width: 700px) {
+  .adm-top {
+    position: relative;
+  }
+
+  .adm-top .notification-bell {
+    position: static;
+  }
+
+  .adm-top .notification-bell__panel {
+    top: 60px;
+    right: 16px;
+  }
+}
+
 .notification-bell__panel-header {
   display: flex;
   align-items: center;

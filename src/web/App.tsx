@@ -3,13 +3,8 @@ import { Navigate, Route, Routes } from 'react-router';
 import { DisplayPage } from './routes/DisplayPage';
 import { DisplayPairingGate } from './components/DisplayPairingGate';
 
-// Phase 5 Task 0 (Phase 4 final review, "MUST FIX before/at start of Phase 5"): the
-// entire admin subtree — shell, all nine pages, and (transitively, via StatsPage's
-// TempChart/PoursChart/etc.) Recharts — lives behind this ONE `React.lazy()` boundary.
-// A wall kiosk or the public QR menu never requests `AdminApp`'s chunk at all, so their
-// bundle drops back to roughly what it was before Recharts/the admin UI existed (verify
-// with `npm run build`'s output — see the Phase 5 Task 0 report for the before/after
-// sizes). Only an admin actually navigating to `/admin/*` pays that download.
+// Guest and display clients only load their own routes. The admin downloads its shell
+// separately, with the heavier admin pages split further inside AdminApp.
 const AdminApp = lazy(() => import('./routes/admin/AdminApp'));
 
 // Kegwall V2 (M1): every public surface is its own chunk too, so a TV downloads only the
@@ -22,13 +17,11 @@ const AllInOnePage = lazy(() => import('./routes/AllInOnePage'));
 const TabletPage = lazy(() => import('./routes/TabletPage').then((m) => ({ default: m.TabletPage })));
 const BoardPage = lazy(() => import('./routes/BoardPage').then((m) => ({ default: m.BoardPage })));
 
-/** Suspense fallback while `AdminApp`'s chunk downloads — deliberately minimal (this is
- * a LAN app; the chunk is small and cached after the first admin visit), matching
- * AdminLayout's own "Loading…" placeholder style rather than a full skeleton. */
 function AdminFallback() {
   return (
-    <main className="admin-shell__loading" data-testid="admin-app-loading">
-      <p>Loading…</p>
+    <main className="grid min-h-svh place-items-center bg-stone-100 text-stone-800 dark:bg-stone-950 dark:text-stone-200"
+      data-testid="admin-app-loading">
+      <p role="status">Loading admin…</p>
     </main>
   );
 }

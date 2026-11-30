@@ -6,6 +6,7 @@ import { listUsers, deleteUser, getFaceCounts } from '../../lib/adminApi';
 // pourer, which an admin at their desk isn't.
 import { deleteFacesAdmin } from '../../lib/api';
 import { initials } from '../../lib/initials';
+import { pickInk } from '../../lib/contrast';
 import {
   DrinkerProfileForm, EditUserForm, LoginUserForm, ROLE_CAN, ROLE_LABELS, DEFAULT_AVATAR_COLOR,
 } from './people/UserForms';
@@ -181,26 +182,27 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       )}
 
       {status === 'loaded' && users.length > 0 && (
-        <Table data-testid="users-list">
-          <thead>
-            <tr>
+        <Table className="adm-accounts-table" role="table" data-testid="users-list">
+          <thead role="rowgroup">
+            <tr role="row">
               <th scope="col">Name</th>
               <th scope="col">Can</th>
               <th scope="col">Profile</th>
               <th scope="col"><span className="adm-sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {users.map((user) => {
               const faces = faceCounts.get(user.id) ?? 0;
+              const avatar = user.avatarColor ?? DEFAULT_AVATAR_COLOR;
               return (
-                <tr key={user.id} data-testid="users-row">
-                  <td>
+                <tr key={user.id} role="row" data-testid="users-row">
+                  <td role="cell">
                     <div className="adm-who">
                       <span
                         className="people-v2__avatar"
                         data-testid="users-row-avatar"
-                        style={{ backgroundColor: user.avatarColor ?? DEFAULT_AVATAR_COLOR }}
+                        style={{ backgroundColor: avatar, color: pickInk(avatar) }}
                         aria-hidden="true"
                       >
                         {initials(user.displayName)}
@@ -213,11 +215,11 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td role="cell">
                     <span data-testid="users-row-role"><b>{user.role ? ROLE_LABELS[user.role] : 'No login'}</b></span>
                     <div className="adm-sub">{user.role ? ROLE_CAN[user.role] : 'Claims pours and appears on the leaderboard'}</div>
                   </td>
-                  <td>
+                  <td role="cell">
                     {user.isDrinker
                       ? <span data-testid="users-row-drinker">Drinker</span>
                       : <span className="adm-sub" data-testid="users-row-drinker-none">—</span>}
@@ -238,7 +240,7 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
                       </div>
                     )}
                   </td>
-                  <td className="adm-actions">
+                  <td className="adm-actions" role="cell">
                     <Button variant="quiet" data-testid="users-row-edit" onClick={() => setFormState({ mode: 'edit', user })}>
                       Edit
                     </Button>

@@ -44,7 +44,8 @@ export function LeaderboardBoard({ data, units, title, onWindowChange }: Leaderb
   const { superlatives, entries } = data;
   const leader = entries[0];
   const leadColor = leader?.beers?.[0] ? beerColorFor(leader.beers[0].srm) : '#E0975A';
-  const gap = entries[1] ? (leader!.pourCount - entries[1].pourCount) : 0;
+  const runnerUp = entries[1];
+  const gap = leader && runnerUp ? leader.pourCount - runnerUp.pourCount : 0;
   const lines: { key: string; text: string; testId?: string }[] = [];
   if (superlatives.mostPours) lines.push({ key: 'most', text: `${superlatives.mostPours.displayName} poured the most often: ${superlatives.mostPours.pourCount} pours.` });
   if (superlatives.biggestPour) lines.push({ key: 'big', text: `The biggest pour was ${superlatives.biggestPour.displayName}'s, ${formatVolumeMl(superlatives.biggestPour.volumeMl, units)}.` });
@@ -54,7 +55,7 @@ export function LeaderboardBoard({ data, units, title, onWindowChange }: Leaderb
   return (
     <div className="board-look" data-testid="leaderboard-board">
       <header className="board-look__header">
-        <span className="board-look__title font-display">{title}</span>
+        <h1 className="board-look__title font-display">{title}</h1>
         <span className="board-look__brand font-display">
           {leader ? (gap > 0 ? `${leader.displayName} leads by ${gap} pour${gap === 1 ? '' : 's'}` : `${leader.displayName} leads`) : 'The tally'}
         </span>

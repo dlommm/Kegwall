@@ -8,7 +8,8 @@ only.
 
 ## Settings
 
-The sections are listed down the left, each with a line on what it holds:
+The sections are listed down the left, each with a line on what it holds. On narrow screens,
+they appear above the form in a two-column grid:
 
 | Section | What's in it |
 | --- | --- |

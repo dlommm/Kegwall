@@ -84,7 +84,7 @@ export function DisplayPage() {
   if (status === 'checking') {
     return (
       <main className="display-page" data-testid="display-page-checking">
-        <p>…</p>
+        <p className="display-page__hint" role="status">Checking this display…</p>
       </main>
     );
   }
@@ -104,7 +104,7 @@ export function DisplayPage() {
   return (
     <main className="display-page" data-testid="display-page">
       <h1 className="display-page__title font-display">Pair this display</h1>
-      <p className="display-page__hint">
+      <p id="display-pairing-hint" className="display-page__hint">
         Type the six-character code shown in Kegwall under Screens → Displays → Pair a screen.
       </p>
       <form className="display-page__row" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
@@ -116,10 +116,15 @@ export function DisplayPage() {
           maxLength={12}
           placeholder="K7KWQD"
           aria-label="Pairing code"
+          aria-describedby={error ? 'display-pairing-error' : 'display-pairing-hint'}
+          aria-invalid={Boolean(error)}
           autoCapitalize="characters"
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => setCode(e.target.value.toUpperCase())}
+          onChange={(e) => {
+            setCode(e.target.value.toUpperCase());
+            if (error) setError(null);
+          }}
         />
         <button
           type="submit"
@@ -130,7 +135,7 @@ export function DisplayPage() {
           {status === 'pairing' ? 'Pairing…' : 'Pair'}
         </button>
       </form>
-      {error && <p className="display-page__error" role="alert" data-testid="display-pair-error">{error}</p>}
+      {error && <p id="display-pairing-error" className="display-page__error" role="alert" data-testid="display-pair-error">{error}</p>}
     </main>
   );
 }

@@ -1,4 +1,5 @@
-import { Route, Routes } from 'react-router';
+import { lazy, Suspense } from 'react';
+import { Link, Route, Routes } from 'react-router';
 import { LoginPage } from './LoginPage';
 import { SetupPage } from './SetupPage';
 import { WelcomePage } from './WelcomePage';
@@ -11,10 +12,8 @@ import { KegsPage } from './KegsPage';
 import { GamesPage } from './GamesPage';
 import { PeoplePage } from './PeoplePage';
 import { MonitorsPage } from './MonitorsPage';
-import { WallsPage } from './WallsPage';
 import { UsersPage } from './UsersPage';
 import { SettingsPage } from './SettingsPage';
-import { StatsPage } from './StatsPage';
 import { PoursPage } from './PoursPage';
 import { AutomationsPage } from './AutomationsPage';
 import { NotificationsPage } from './NotificationsPage';
@@ -22,7 +21,6 @@ import { LogsPage } from './LogsPage';
 import { PourersPage } from './PourersPage';
 import { DisplaysPage } from './DisplaysPage';
 import { DoctorPage } from './DoctorPage';
-import { PresencePage } from './PresencePage';
 import { HomeAssistantPage } from './HomeAssistantPage';
 // Styles only this route tree uses (split out of index.css in Kegwall V2 M1).
 import './admin.css';
@@ -32,19 +30,28 @@ import './shell.css';
 import './pages.css';
 // Screens and the Wall Editor studio (M9).
 import './screens.css';
+import { PageTemplate } from './PageTemplate';
+import { EmptyState, Skeleton } from './ui';
 
-/**
- * The entire `/admin/*` route subtree, as its own module — Phase 5 Task 0 (Phase 4 final
- * review, "MUST FIX before/at start of Phase 5": bundle 808 kB single chunk, admin +
- * Recharts weight paid by every wall/menu kiosk boot). `App.tsx` mounts this behind a
- * single `React.lazy()` + `<Suspense>` boundary at `/admin/*`, so nothing in here — the
- * whole admin shell, every admin page, and (transitively, via StatsPage/TempChart)
- * Recharts — is ever fetched by a public wall or menu client.
- *
- * A nested `<Routes>` matching relative paths off the parent `/admin/*` route (rather
- * than each route repeating an `/admin` prefix here) — the exact same route tree App.tsx
- * used to define inline, just relocated so it can be the one lazy-loaded unit.
- */
+const WallsPage = lazy(() => import('./WallsPage').then(({ WallsPage }) => ({ default: WallsPage })));
+const StatsPage = lazy(() => import('./StatsPage').then(({ StatsPage }) => ({ default: StatsPage })));
+const PresencePage = lazy(() => import('./PresencePage').then(({ PresencePage }) => ({ default: PresencePage })));
+
+function PageLoading() {
+  return <div className="adm-route-loading" role="status" aria-label="Loading page"><Skeleton height={120} /></div>;
+}
+
+function AdminNotFound() {
+  return (
+    <PageTemplate title="Page not found">
+      <EmptyState
+        title="This admin page isn’t available."
+        action={<Link to="/admin" className="adm-btn adm-btn--secondary">Go to Tonight</Link>}
+      />
+    </PageTemplate>
+  );
+}
+
 export default function AdminApp() {
   return (
     <Routes>
@@ -66,10 +73,10 @@ export default function AdminApp() {
         <Route path="suppliers" element={<SuppliersPage />} />
         <Route path="games" element={<GamesPage />} />
         <Route path="monitors" element={<MonitorsPage />} />
-        <Route path="walls" element={<WallsPage />} />
+        <Route path="walls" element={<Suspense fallback={<PageLoading />}><WallsPage /></Suspense>} />
         <Route path="users" element={<UsersPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="stats" element={<StatsPage />} />
+        <Route path="stats" element={<Suspense fallback={<PageLoading />}><StatsPage /></Suspense>} />
         <Route path="pours" element={<PoursPage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
@@ -77,9 +84,10 @@ export default function AdminApp() {
         <Route path="people" element={<PeoplePage />} />
         <Route path="pourers" element={<PourersPage />} />
         <Route path="displays" element={<DisplaysPage />} />
-        <Route path="presence" element={<PresencePage />} />
+        <Route path="presence" element={<Suspense fallback={<PageLoading />}><PresencePage /></Suspense>} />
         <Route path="home-assistant" element={<HomeAssistantPage />} />
         <Route path="doctor" element={<DoctorPage />} />
+        <Route path="*" element={<AdminNotFound />} />
       </Route>
     </Routes>
   );

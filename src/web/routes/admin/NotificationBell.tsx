@@ -30,6 +30,8 @@ export function NotificationBell() {
   const [ackingId, setAckingId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,11 +60,8 @@ export function NotificationBell() {
   }, []);
 
   function togglePanel() {
-    setOpen((wasOpen) => {
-      const next = !wasOpen;
-      if (next) loadRecent();
-      return next;
-    });
+    if (!open) loadRecent();
+    setOpen(!open);
   }
 
   async function handleAck(id: number) {
@@ -90,6 +89,7 @@ export function NotificationBell() {
   // page.
   useEffect(() => {
     if (!open) return undefined;
+    panelRef.current?.focus();
     function handleDocumentClick(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
     }
@@ -97,7 +97,7 @@ export function NotificationBell() {
     function handleKey(e: KeyboardEvent) {
       if (e.key !== 'Escape') return;
       setOpen(false);
-      containerRef.current?.querySelector<HTMLButtonElement>('.notification-bell__button')?.focus();
+      triggerRef.current?.focus();
     }
     document.addEventListener('mousedown', handleDocumentClick);
     document.addEventListener('keydown', handleKey);
@@ -110,6 +110,7 @@ export function NotificationBell() {
   return (
     <div className="notification-bell" ref={containerRef} data-testid="notification-bell">
       <button
+        ref={triggerRef}
         type="button"
         className="notification-bell__button"
         data-testid="notification-bell-button"
@@ -130,7 +131,7 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="notification-bell__panel" role="dialog" aria-label="Notifications" data-testid="notification-bell-panel">
+        <div ref={panelRef} className="notification-bell__panel" role="dialog" aria-label="Notifications" tabIndex={-1} data-testid="notification-bell-panel">
           <div className="notification-bell__panel-header">
             <h3 className="notification-bell__panel-title" data-testid="notification-panel-title">
               {status !== 'loaded' ? 'Notifications'

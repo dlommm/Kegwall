@@ -24,6 +24,8 @@ The editor is a studio in three parts:
   a disclosure), plain fields elsewhere, and custom CSS checked before it saves.
 
 Nothing reaches a TV until **Save to TVs**. Leaving with unsaved changes asks first.
+On narrow screens, the editor sections sit in a grid above the preview, and the save and
+preview controls wrap to fit.
 
 **Screens → Walls** draws each wall as a small TV showing its own taps and look, with a strip of
 its beers above and a light that's on while a paired screen plays it. **Edit wall** opens the

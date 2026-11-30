@@ -34,13 +34,6 @@
   align-items: center;
 }
 
-.tablet-screen__title {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .tablet-screen__clock {
   font-size: 12px;
   color: var(--text-dim);
@@ -155,24 +148,41 @@
   cursor: pointer;
 }
 
+.tablet-signup {
+  width: min(calc(100% - 2rem), 36rem);
+  margin: clamp(1rem, 6vh, 4rem) auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.tablet-signup__field {
+  display: grid;
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
 .tablet-signup__name {
+  min-width: 0;
+  min-height: var(--touch-primary);
   padding: 15px 18px;
-  border: 1.5px solid var(--accent);
-  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   font-size: 20px;
   background: color-mix(in srgb, var(--text) 3%, transparent);
   color: var(--text);
 }
 
 .tablet-signup__colors-label {
-  font-size: 11.5px;
-  letter-spacing: 0.12em;
-  color: var(--text-dim);
-  font-weight: 600;
+  margin-bottom: var(--space-2);
+  font-weight: 700;
 }
 
 .tablet-signup__colors {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 10px;
 }
 
@@ -190,10 +200,15 @@
 }
 
 .tablet-signup__actions {
-  margin-top: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+}
+
+.tablet-page :is(button, input, a):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 .tablet-armed__who {

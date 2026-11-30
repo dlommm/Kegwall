@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import type { WallConfig } from '../../server/core/wallConfig.js';
 import { resolveThemeTokens, getTheme } from './themes';
 import { ensureContrast, flatten } from '../lib/contrast';
@@ -17,7 +17,7 @@ import { ensureContrast, flatten } from '../lib/contrast';
 export const THEME_SCOPE_CLASS = 'kegtron-theme-scope';
 
 export interface ThemeProviderProps {
-  /** A wall's `config.theme` (id + optional per-token overrides). Omitted -> taproom. */
+  /** A wall's `config.theme` (id + optional per-token overrides). */
   theme?: WallConfig['theme'];
   /** A wall's `config.customCss`, injected last so it wins the cascade. */
   customCss?: WallConfig['customCss'];
@@ -26,11 +26,12 @@ export interface ThemeProviderProps {
   children: ReactNode;
 }
 
-function tokensToCss(tokens: Record<string, string>): string {
+function tokensToCss(tokens: Record<string, string>, scopeId: string): string {
   const declarations = Object.entries(tokens)
     .map(([key, value]) => `  ${key}: ${value};`)
     .join('\n');
-  return `.${THEME_SCOPE_CLASS} {\n${declarations}\n}`;
+  // Keep the base selector's specificity so wall custom CSS can still override tokens.
+  return `.${THEME_SCOPE_CLASS}:where([data-theme-scope="${scopeId}"]) {\n${declarations}\n}`;
 }
 
 /**
@@ -61,20 +62,24 @@ export function accessibleInks(tokens: Record<string, string>): Record<string, s
 /**
  * Applies a wall's theme (built-in theme id + overrides) as CSS custom
  * properties on a scoping element, with the wall's optional raw `customCss`
- * injected last so it wins the cascade. Unknown theme ids fall back to
- * `taproom`.
+ * injected last so it wins the cascade. Missing or unknown IDs use the default theme.
  */
 export function ThemeProvider({
   theme, customCss, className, children,
 }: ThemeProviderProps) {
-  const resolvedTheme = getTheme(theme?.id);
-  const tokens = resolveThemeTokens(theme?.id, theme?.overrides);
-  const cssTokens = { ...tokens, ...accessibleInks(tokens) };
+  const scopeId = useId();
+  const themeId = theme?.id;
+  const overrides = theme?.overrides;
+  const resolvedTheme = getTheme(themeId);
+  const css = useMemo(() => {
+    const tokens = resolveThemeTokens(themeId, overrides);
+    return tokensToCss({ ...tokens, ...accessibleInks(tokens) }, scopeId);
+  }, [themeId, overrides, scopeId]);
   const scopeClassName = className ? `${THEME_SCOPE_CLASS} ${className}` : THEME_SCOPE_CLASS;
 
   return (
-    <div className={scopeClassName} data-theme-id={resolvedTheme.id} data-theme-mode={resolvedTheme.mode}>
-      <style>{tokensToCss(cssTokens)}</style>
+    <div className={scopeClassName} data-theme-scope={scopeId} data-theme-id={resolvedTheme.id} data-theme-mode={resolvedTheme.mode}>
+      <style>{css}</style>
       {customCss ? <style>{customCss}</style> : null}
       {children}
     </div>

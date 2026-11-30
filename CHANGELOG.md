@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Set camera wake sensitivity per wall under **Displays & Presence → Sleep timers**. The default
+  threshold is 5% of the camera frame outside any ignore zones.
+- Take an on-demand camera snapshot from a connected kiosk and draw ignore zones over TVs or
+  other sources of false wakeups. Zones affect motion wake only. The server keeps each snapshot
+  in memory until the requesting administrator retrieves it or it expires. See the
+  [native wall guide](docs/install/native-wall.md) for setup and troubleshooting.
+
+### Fixed
+
+- Keep admin section tabs, Wall Editor actions, notifications, accounts and supplier prices
+  visible on narrow screens. The notification bell regains keyboard focus when you dismiss the
+  panel with Escape.
+- Keep each wall preview's theme independent of the admin shell and neighboring previews.
+- Give mistyped admin URLs a recovery page that links back to Tonight.
+
+### Changed
+
+- Refine the guest menu, leaderboard, tablet sign-up, display pairing and face sign-in layouts.
+  The menu uses a wider column on larger screens, and tablet sign-up supports keyboard submission.
+- Load Analytics, Walls and Presence on demand to reduce the initial admin download.
+
 ## [2.3.0](https://github.com/dlommm/Kegwall/compare/v2.2.0...v2.3.0) (2026-11-29)
 
 ### Features

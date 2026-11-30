@@ -33,8 +33,7 @@ const unthemedFullScreen = 'flex min-h-screen flex-col items-center justify-cent
 
 function matches(model: WallTapModel, query: string): boolean {
   if (!query) return true;
-  const q = query.toLowerCase();
-  return [model.name, model.brewery, model.style].some((v) => v?.toLowerCase().includes(q));
+  return [model.name, model.brewery, model.style].some((v) => v?.toLowerCase().includes(query));
 }
 
 /** "Just tapped on tap 6. Wild Cellar's fruited sour, 6%. About 12 pints left." */
@@ -94,8 +93,13 @@ export function MenuPage() {
 
   // The newest keg tapped this week leads the page in its own color.
   const hero = useMemo(() => {
-    const fresh = taps.filter((t) => isNewTap(t)).sort((a, b) => (b.keg!.dateTapped! > a.keg!.dateTapped! ? 1 : -1));
-    return fresh[0] ? models.get(fresh[0].tapId)! : null;
+    const now = new Date();
+    let newest: TapState | undefined;
+    for (const tap of taps) {
+      if (!isNewTap(tap, now)) continue;
+      if (!newest || (tap.keg?.dateTapped ?? '') > (newest.keg?.dateTapped ?? '')) newest = tap;
+    }
+    return newest ? models.get(newest.tapId) ?? null : null;
   }, [taps, models]);
 
   const familyCounts = useMemo(() => {
@@ -112,7 +116,11 @@ export function MenuPage() {
     const byChip = chip === 'all' || chip === 'new' || chip === 'low'
       ? filterMenuTaps(taps, chip)
       : taps.filter((t) => t.beer && styleFamilyOf(t.beer.style, t.beer.srm) === chip);
-    return byChip.map((t) => models.get(t.tapId)!).filter((m) => matches(m, query.trim()));
+    const search = query.trim().toLowerCase();
+    return byChip.flatMap((tap) => {
+      const model = models.get(tap.tapId);
+      return model && matches(model, search) ? [model] : [];
+    });
   }, [taps, models, chip, query]);
 
   const openModel = openTapId != null ? models.get(openTapId) ?? null : null;
@@ -213,7 +221,7 @@ export function MenuPage() {
 
             <h2 className="menu-page__h2">On tap</h2>
             {visible.length === 0 ? (
-              <p className="menu-page__empty" data-testid="menu-page-empty">
+              <p className="menu-page__empty" role="status" data-testid="menu-page-empty">
                 {query.trim() ? `Nothing matches “${query.trim()}”.`
                   : chip === 'new' ? 'Nothing new right now.' : chip === 'low' ? 'Nothing running low.'
                     : chip === 'all' ? 'No taps pouring yet.' : 'Nothing in that style right now.'}

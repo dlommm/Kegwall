@@ -588,6 +588,12 @@
   margin: 4px 0 0;
 }
 
+.supplier-v2__who,
+.supplier-v2__book {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .supplier-v2 h2 {
   margin: 0;
 }
@@ -671,6 +677,25 @@
   .supplier-v2 {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .supplier-v2__book .adm-table {
+    table-layout: fixed;
+    font-size: 0.875rem;
+  }
+
+  .supplier-v2__book .adm-table td {
+    padding-inline: var(--space-1);
+  }
+
+  .supplier-v2__book .adm-table td:first-child {
+    width: 34%;
+  }
+
+  .supplier-v2__book .adm-num {
+    white-space: normal;
   }
 }
 
@@ -1193,8 +1218,18 @@
 
   .settings-v2 > .adm-tabs--rail {
     position: static;
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .settings-v2 .adm-tabs--rail .adm-tabs__tab {
+    justify-content: center;
+    border: 1px solid var(--border);
+  }
+
+  .settings-v2 .adm-tabs--rail .adm-tabs__tab[aria-selected='true'] {
+    border-color: var(--border-strong);
   }
 
   .adm-tabs--rail .adm-tabs__hint {
@@ -1558,9 +1593,10 @@
 .adm-keg-table__label { display: none; }
 
 @media (max-width: 900px) {
-  .adm-keg-table, .adm-keg-table tbody { display: block; }
+  :is(.adm-keg-table, .adm-accounts-table),
+  :is(.adm-keg-table, .adm-accounts-table) tbody { display: block; }
 
-  .adm-keg-table thead {
+  :is(.adm-keg-table, .adm-accounts-table) thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1575,8 +1611,8 @@
     padding: 14px 4px;
   }
 
-  .adm-keg-table tbody tr + tr { border-top: 1px solid var(--border); }
-  .adm-keg-table td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  :is(.adm-keg-table, .adm-accounts-table) tbody tr + tr { border-top: 1px solid var(--border); }
+  :is(.adm-keg-table, .adm-accounts-table) td { padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
   .adm-keg-table td:first-child { grid-column: 1 / 3; }
   .adm-keg-table td:nth-child(2) { text-align: right; align-self: center; }
   .adm-keg-table td:nth-child(3) { grid-column: 1 / -1; }
@@ -1584,6 +1620,22 @@
   .adm-keg-table .adm-name { white-space: normal; }
   .adm-keg-table .adm-actions { grid-column: 1 / -1; }
   .adm-keg-table__label { display: block; color: var(--text-dim); font-size: 0.875rem; }
+
+  .adm-accounts-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 8px 16px;
+    padding: 14px 4px;
+  }
+
+  .adm-accounts-table td:first-child,
+  .adm-accounts-table .adm-actions {
+    grid-column: 1 / -1;
+  }
+
+  .adm-accounts-table .adm-actions {
+    text-align: left;
+  }
 }
 
 @media (max-width: 700px) {

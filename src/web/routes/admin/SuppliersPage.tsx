@@ -283,14 +283,22 @@ export function SuppliersPage() {
                 {book.length === 0 ? (
                   <p className="adm-sub">No purchases logged yet.</p>
                 ) : (
-                  <table className="adm-table">
+                  <table className="adm-table" aria-label={`${supplier.name} price book`}>
+                    <thead className="adm-sr-only">
+                      <tr>
+                        <th scope="col">Beer</th>
+                        <th scope="col">Keg size</th>
+                        <th scope="col">Last price</th>
+                        <th scope="col">Other suppliers</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {book.map((entry) => (
                         <tr key={`${entry.beerId}-${entry.sizeMl}`} data-testid="supplier-pricebook-row">
                           <td>{entry.beerName}</td>
                           <td className="adm-num">{formatWholeVolume(entry.sizeMl, units)}</td>
                           <td className={entry.isBestKnown ? 'adm-num adm-ok-text' : 'adm-num'}>
-                            {entry.isBestKnown ? '★ ' : ''}
+                            {entry.isBestKnown && <span aria-label="Best known price">★ </span>}
                             {money(entry.lastPaidCents)}
                           </td>
                           <td className="adm-sub">

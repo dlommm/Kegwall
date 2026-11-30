@@ -142,6 +142,7 @@ export function LogsPage() {
           type="search"
           className="adm-input logs-toolbar__search"
           data-testid="logs-search"
+          aria-label="Search logs"
           placeholder="Search logs…"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -149,6 +150,7 @@ export function LogsPage() {
         <select
           data-testid="logs-range"
           className="adm-select logs-toolbar__range"
+          aria-label="Log time range"
           value={hours}
           onChange={(e) => setHours(Number(e.target.value))}
         >

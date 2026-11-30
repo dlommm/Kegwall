@@ -29,6 +29,7 @@ the **kiosk** on the kegerator tablet where pourers pick their name, and the adm
   the header jumps to their stats.
 
 Every control on the menu is at least 44 px tall, checked by `tests/e2e/touch.spec.ts`.
+On larger screens the menu uses a wider column, and the filters wrap to show every available style.
 
 Each beer row has an edge in the beer's color that drains with its keg. Tapping a beer opens its
 sheet, which starts on a band in the beer's color. Unclaimed pours get one line near the top;

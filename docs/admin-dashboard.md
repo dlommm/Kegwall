@@ -110,3 +110,6 @@ On narrow screens the destinations move into **Menu** at the top right, which op
 sheet along with Settings, **Open the wall** and **Sign out**. The sheet closes when you choose a
 page, press **Escape** or tap outside it. Every control in the bar and the sheet is at least 44 px
 tall.
+
+Section links wrap on narrow screens so you can see every page in the current destination. The
+notification panel fits the screen, and its bell regains focus when you close it with **Escape**.

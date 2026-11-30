@@ -14,6 +14,7 @@
   background: var(--bg);
   color: var(--text);
   font-family: 'Atkinson Hyperlegible', var(--font-body, system-ui), sans-serif;
+  --menu-gutter: var(--space-4);
 }
 
 .menu-page__content {
@@ -33,7 +34,8 @@
 
 .menu-hero {
   position: relative;
-  padding: 14px 16px 6px;
+  isolation: isolate;
+  padding: var(--space-4) var(--menu-gutter) var(--space-2);
   overflow: hidden;
 }
 
@@ -45,8 +47,8 @@
 
 .menu-hero__bar {
   position: relative;
-  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -59,6 +61,7 @@
   font-weight: 800;
   text-transform: uppercase;
   line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 .menu-hero__count,
@@ -97,7 +100,8 @@
 }
 
 .menu-hero__feature {
-  display: block;
+  display: flex;
+  align-items: flex-end;
   width: 100%;
   min-height: 230px;
   padding: 0;
@@ -111,6 +115,7 @@
 
 .menu-hero__num {
   position: absolute;
+  z-index: -1;
   top: -40px;
   right: -14px;
   color: color-mix(in srgb, var(--feat-ink) 14%, transparent);
@@ -121,14 +126,10 @@
 }
 
 .menu-hero__name {
-  position: absolute;
-  right: 16px;
-  bottom: 8px;
-  left: 16px;
   display: -webkit-box;
   overflow: hidden;
   font-family: 'Big Shoulders Display Variable', 'Big Shoulders Display', sans-serif;
-  font-size: 72px;
+  font-size: clamp(3rem, 16vw, 4.5rem);
   font-weight: 800;
   line-height: 0.86;
   text-transform: uppercase;
@@ -141,10 +142,11 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 0 16px;
+  padding-inline: var(--menu-gutter);
 }
 
 .menu-page__lede {
+  max-width: 65ch;
   margin: 12px 0 0;
   font-size: 17px;
   line-height: 1.45;
@@ -204,8 +206,8 @@
 .menu-page__filters {
   display: flex;
   gap: 8px;
-  margin: 0 -16px;
-  padding: 0 16px 4px;
+  margin-inline: calc(-1 * var(--menu-gutter));
+  padding: 4px var(--menu-gutter);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -240,6 +242,46 @@
 .menu-page__empty {
   margin: 0;
   color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.menu-hero__passport {
+  min-height: var(--touch-min);
+}
+
+.menu-page :is(a, button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (min-width: 720px) {
+  .menu-page {
+    --menu-gutter: var(--space-6);
+    padding-top: var(--space-6);
+  }
+
+  .menu-page__content {
+    max-width: 48rem;
+    padding-inline: var(--space-4);
+  }
+
+  .menu-hero {
+    border-radius: var(--radius-lg);
+  }
+
+  .menu-hero__name {
+    font-size: 5rem;
+  }
+
+  .menu-page__filters {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 359px) {
+  .menu-claim {
+    flex-wrap: wrap;
+  }
 }
 
 .menu-list {

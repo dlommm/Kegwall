@@ -15,11 +15,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: calc(20 * var(--u, 1px));
   padding: 0 calc(40 * var(--u, 1px));
   border-bottom: calc(1 * var(--u, 1px)) solid var(--border);
 }
 
 .board-look__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: calc(36 * var(--u, 1px));
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -27,6 +32,8 @@
 }
 
 .board-look__brand {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: calc(20 * var(--u, 1px));
   font-weight: 700;
   letter-spacing: 0.22em;
@@ -35,6 +42,7 @@
 
 .board-look__windows {
   display: flex;
+  flex: none;
   gap: calc(8 * var(--u, 1px));
 }
 
@@ -177,7 +185,12 @@
   color: var(--text-dim);
 }
 
-.board-look__window-pill { cursor: pointer; }
+button.board-look__window-pill { cursor: pointer; }
+
+button.board-look__window-pill:hover:not([data-active='true']) {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
 
 .board-look__window-pill:focus-visible { outline: calc(2 * var(--u, 1px)) solid var(--accent); outline-offset: calc(3 * var(--u, 1px)); }
 

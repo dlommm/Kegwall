@@ -480,42 +480,51 @@ export function TabletPage() {
           )}
 
           {screen.kind === 'signup' && (
-            <div className="tablet-screen" data-testid="tablet-signup">
-              <span className="tablet-screen__title font-display">New pourer</span>
-              <span className="tablet-screen__quiet">Just a name — no email, no password.</span>
-              <input
-                type="text"
-                className="tablet-signup__name"
-                data-testid="tablet-signup-name"
-                value={signupName}
-                maxLength={40}
-                placeholder="Your name"
-                onChange={(e) => setSignupName(e.target.value)}
-              />
-              <div className="tablet-signup__colors-label">PICK YOUR COLOR</div>
-              <div className="tablet-signup__colors">
+            <form className="tablet-screen tablet-signup" data-testid="tablet-signup" onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) void submitSignup();
+            }}>
+              <h1 className="kiosk-title">New pourer</h1>
+              <p className="tablet-screen__quiet">Just a name — no email, no password.</p>
+              <label className="tablet-signup__field">
+                Your name
+                <input
+                  type="text"
+                  className="tablet-signup__name"
+                  data-testid="tablet-signup-name"
+                  value={signupName}
+                  autoComplete="nickname"
+                  enterKeyHint="go"
+                  maxLength={40}
+                  aria-invalid={Boolean(signupError) && !signupName.trim()}
+                  onChange={(e) => setSignupName(e.target.value)}
+                />
+              </label>
+              <fieldset className="tablet-signup__colors">
+                <legend className="tablet-signup__colors-label">Pick your color</legend>
                 {POURER_COLORS.map((color) => (
                   <button
                     key={color}
                     type="button"
                     aria-label={`Avatar color ${color}`}
+                    aria-pressed={color === signupColor}
                     data-testid="tablet-signup-color"
                     className={color === signupColor ? 'tablet-signup__swatch tablet-signup__swatch--active' : 'tablet-signup__swatch'}
                     style={{ backgroundColor: color }}
                     onClick={() => setSignupColor(color)}
                   />
                 ))}
-              </div>
+              </fieldset>
               {signupError && <p className="tablet-screen__error" role="alert" data-testid="tablet-signup-error">{signupError}</p>}
               <div className="tablet-signup__actions">
-                <button type="button" className="tablet-cta" data-testid="tablet-signup-submit" disabled={busy} onClick={submitSignup}>
-                  START POURING
+                <button type="submit" className="tablet-cta" data-testid="tablet-signup-submit" disabled={busy}>
+                  {busy ? 'Getting ready…' : 'Start pouring'}
                 </button>
-                <button type="button" className="tablet-secondary" onClick={() => setScreen({ kind: 'grid' })}>
+                <button type="button" className="tablet-secondary" disabled={busy} onClick={() => setScreen({ kind: 'grid' })}>
                   Cancel
                 </button>
               </div>
-            </div>
+            </form>
           )}
 
           {screen.kind === 'armed' && (
